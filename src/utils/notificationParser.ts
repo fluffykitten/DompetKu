@@ -35,12 +35,21 @@ export const SUPPORTED_PROVIDERS: Record<SyncProvider, ProviderMetadata> = {
     packages: ['id.bmri.livin'],
     accountMatchKeywords: ['livin', 'mandiri'],
   },
+  jago: {
+    id: 'jago',
+    label: 'Bank Jago / Syariah',
+    color: '#F59E0B',
+    icon: 'bank',
+    packages: ['com.jago.digitalBanking'],
+    accountMatchKeywords: ['jago', 'syariah'],
+  },
 };
 
 export const PROVIDER_LIST: ProviderMetadata[] = [
   SUPPORTED_PROVIDERS.gopay,
   SUPPORTED_PROVIDERS.shopeepay,
   SUPPORTED_PROVIDERS.livin,
+  SUPPORTED_PROVIDERS.jago,
 ];
 
 const SUPER_APP_PACKAGES = new Set(['com.gojek.app', 'com.shopee.id']);
@@ -99,11 +108,19 @@ const CONFIRMED_TX_KEYWORDS = [
   'received',
   'pengembalian dana',
   'refund berhasil',
+  'uang masuk',
+  'uang keluar',
+  'money in',
+  'money out',
+  'transaksi keluar',
 ];
 
 const INCOME_KEYWORDS = [
   'dana masuk',
   'transfer masuk',
+  'uang masuk',
+  'money in',
+  'bagi hasil',
   'terima dana',
   'menerima',
   'diterima',
@@ -118,6 +135,7 @@ const INCOME_KEYWORDS = [
   'credit',
   'masuk sebesar',
   'received',
+  'you received',
   'topped up',
   'kamu menerima',
   'anda menerima',
@@ -131,6 +149,10 @@ const EXPENSE_KEYWORDS = [
   'kamu bayar',
   'anda bayar',
   'bayar',
+  'membayar',
+  'uang keluar',
+  'money out',
+  'transaksi keluar',
   'transfer ke',
   'transfer berhasil',
   'kirim ke',
@@ -142,6 +164,7 @@ const EXPENSE_KEYWORDS = [
   'dipotong',
   'keluar sebesar',
   'paid',
+  'you paid',
   'sent',
   'berhasil mengirim',
   'telah dibayar',
@@ -236,6 +259,9 @@ function classifyTransactionType(combinedLower: string): TransactionType | null 
   const strongIncome = [
     'dana masuk',
     'transfer masuk',
+    'uang masuk',
+    'money in',
+    'bagi hasil',
     'terima dana',
     'menerima',
     'diterima',
@@ -250,6 +276,7 @@ function classifyTransactionType(combinedLower: string): TransactionType | null 
     'credit',
     'masuk sebesar',
     'received',
+    'you received',
     'topped up',
     'saldo bertambah',
   ].some((k) => combinedLower.includes(k));
@@ -259,17 +286,22 @@ function classifyTransactionType(combinedLower: string): TransactionType | null 
   const strongExpense = [
     'transfer ke',
     'kirim ke',
+    'uang keluar',
+    'money out',
+    'transaksi keluar',
     'pembayaran',
     'berhasil bayar',
     'kamu bayar',
     'anda bayar',
     'bayar',
+    'membayar',
     'pembelian',
     'tarik tunai',
     'debit',
     'dipotong',
     'keluar sebesar',
     'paid',
+    'you paid',
     'sent',
     'berhasil mengirim',
     'telah dibayar',
@@ -288,20 +320,26 @@ function cleanMerchant(raw: string): string {
     .slice(0, 60);
 }
 
-function extractMerchant(title: string, text: string): string {
+function extractMerchant(title: string, text: string, type: TransactionType): string {
   const combined = `${text} ${title}`;
 
-  const patterns = [
-    /\b(?:di|at)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i,
-    /\b(?:ke|to)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i,
-    /\b(?:dari|from)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i,
-  ];
+  const fromPattern =
+    /\b(?:dari|from)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:\b(?:ke|to)\b|sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i;
+  const atPattern =
+    /\b(?:di|at)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i;
+  const toPattern =
+    /\b(?:ke|to)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i;
+
+  const patterns =
+    type === 'income'
+      ? [fromPattern, atPattern, toPattern]
+      : [atPattern, toPattern, fromPattern];
 
   for (const regex of patterns) {
     const m = combined.match(regex);
     if (m && m[1]) {
       const candidate = cleanMerchant(m[1]);
-      if (candidate.length >= 2 && !/^(kamu|anda|saldo|gopay|shopeepay|livin|qris)$/i.test(candidate)) {
+      if (candidate.length >= 2 && !/^(kamu|anda|saldo|gopay|shopeepay|livin|jago|qris)$/i.test(candidate)) {
         return candidate;
       }
     }
@@ -402,7 +440,7 @@ export function parseNotification(
   const type = classifyTransactionType(combinedLower);
   if (!type) return null;
 
-  const merchant = extractMerchant(title, text);
+  const merchant = extractMerchant(title, text, type);
   const suggestedCategoryName = suggestCategoryName(type, combinedLower);
   const ts = Number.isFinite(payload.timestamp) && payload.timestamp > 0
     ? payload.timestamp
@@ -477,5 +515,21 @@ export const SAMPLE_NOTIFICATIONS: Array<{
     packageName: 'id.bmri.livin',
     title: "Livin' by Mandiri",
     text: 'Transfer masuk sebesar Rp500.000 dari Andi Wijaya.',
+  },
+  {
+    label: 'Bank Jago (Expense)',
+    provider: 'jago',
+    type: 'expense',
+    packageName: 'com.jago.digitalBanking',
+    title: 'Uang keluar dari Kantong Utama',
+    text: 'Kamu baru saja membayar Rp45.000 di Starbucks menggunakan QRIS.',
+  },
+  {
+    label: 'Jago Syariah (Income)',
+    provider: 'jago',
+    type: 'income',
+    packageName: 'com.jago.digitalBanking',
+    title: 'Uang masuk!',
+    text: 'Kamu menerima Rp750.000 dari PT Nusantara ke Kantong Utama.',
   },
 ];

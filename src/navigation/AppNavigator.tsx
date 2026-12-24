@@ -42,13 +42,13 @@ export type RootStackParamList = {
   WidgetSettings: undefined;
   AutoSyncSettings: undefined;
   PendingTransactions: undefined;
-  ChatInput: undefined;
+  Budget: undefined;
 };
 
 export type MainTabParamList = {
   Dashboard: undefined;
   Transactions: undefined;
-  BudgetTab: undefined;
+  ChatTab: { autoFocus?: boolean } | undefined;
   Statistics: undefined;
   Settings: undefined;
 };
@@ -73,8 +73,8 @@ function TabNavigator() {
             iconName = focused ? 'home' : 'home-outline';
           } else if (route.name === 'Transactions') {
             iconName = 'swap-horizontal'; // swap-horizontal-outline doesn't exist
-          } else if (route.name === 'BudgetTab') {
-            iconName = focused ? 'bullseye' : 'bullseye-arrow';
+          } else if (route.name === 'ChatTab') {
+            iconName = focused ? 'chat-processing' : 'chat-processing-outline';
           } else if (route.name === 'Statistics') {
             iconName = focused ? 'chart-bar' : 'chart-bar-stacked';
           } else if (route.name === 'Settings') {
@@ -125,9 +125,9 @@ function TabNavigator() {
         options={{ title: t('navigation.transactions') }}
       />
       <Tab.Screen 
-        name="BudgetTab" 
-        component={BudgetScreen} 
-        options={{ title: t('navigation.budgets') }}
+        name="ChatTab" 
+        component={ChatInputScreen} 
+        options={{ title: t('navigation.chatInput'), tabBarLabel: t('chat.openChat') }}
       />
       <Tab.Screen 
         name="Statistics" 
@@ -185,6 +185,7 @@ export default function AppNavigator() {
         MainTabs: {
           screens: {
             Dashboard: 'dashboard',
+            ChatTab: 'chat',
           },
         },
         AddTransaction: {
@@ -222,6 +223,25 @@ export default function AppNavigator() {
           routes: [
             { name: 'MainTabs' },
             { name: 'AccountTransfer' },
+          ],
+        };
+      }
+      // Handle chat?autofocus=1|true
+      if (normalized === 'chat' || normalized.startsWith('chat?')) {
+        const autoFocus = /[?&]autofocus=(?:1|true)(?:&|$)/i.test(normalized);
+        return {
+          routes: [
+            {
+              name: 'MainTabs',
+              state: {
+                routes: [
+                  {
+                    name: 'ChatTab',
+                    params: { autoFocus },
+                  },
+                ],
+              },
+            },
           ],
         };
       }
@@ -301,12 +321,9 @@ export default function AppNavigator() {
           options={{ title: t('navigation.pendingTransactions') }}
         />
         <Stack.Screen 
-          name="ChatInput" 
-          component={ChatInputScreen} 
-          options={{ 
-            title: t('navigation.chatInput'),
-            presentation: 'modal',
-          }}
+          name="Budget" 
+          component={BudgetScreen} 
+          options={{ title: t('navigation.budgets') }}
         />
       </Stack.Navigator>
     </NavigationContainer>

@@ -13,14 +13,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import { MainTabParamList, RootStackParamList } from '../navigation/AppNavigator';
 import { Account, Category, ChatMessage } from '../types';
 import { fetchAll, withTransaction } from '../database/db';
 import { chatMessageRepo } from '../database/repositories/chatMessageRepo';
@@ -29,6 +29,7 @@ import { merchantRuleRepo } from '../database/repositories/merchantRuleRepo';
 import { parseChatIntent } from '../utils/chatParser';
 import { toLocalISOString } from '../utils/dateUtils';
 import { hapticLight, hapticSuccess } from '../utils/haptics';
+import { refreshChatWidget } from '../widgets/WidgetTaskHandler';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -63,12 +64,23 @@ export default function ChatInputScreen() {
   const { t } = useTranslation();
   const { formatCurrency } = useCurrency();
   const navigation = useNavigation<NavigationProp>();
+  const route = useRoute<RouteProp<MainTabParamList, 'ChatTab'>>();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [busyMsgIds, setBusyMsgIds] = useState<Record<number, boolean>>({});
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  const inputRef = useRef<TextInput>(null);
+
+  useEffect(() => {
+    if (!route.params?.autoFocus) return;
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+      (navigation as any).setParams({ autoFocus: undefined });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [route.params?.autoFocus, navigation]);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -93,6 +105,7 @@ export default function ChatInputScreen() {
           try {
             await chatMessageRepo.clearAll();
             setMessages([]);
+            refreshChatWidget();
           } catch (e: any) {
             Alert.alert(t('common.error'), e?.message || t('common.error'));
           }
@@ -244,6 +257,7 @@ export default function ChatInputScreen() {
       const botMsg = await chatMessageRepo.add('bot', botText, txIds);
       setMessages((prev) => [...prev, botMsg]);
       scrollToEnd();
+      refreshChatWidget();
     } catch (e: any) {
       Alert.alert(t('common.error'), e?.message || t('common.error'));
     } finally {
@@ -267,6 +281,7 @@ export default function ChatInputScreen() {
       setMessages((prev) =>
         prev.map((m) => (m.id === msg.id ? { ...m, is_undone: 1 } : m))
       );
+      refreshChatWidget();
     } catch (e: any) {
       Alert.alert(t('common.error'), e?.message || t('common.error'));
     } finally {
@@ -376,7 +391,7 @@ export default function ChatInputScreen() {
   );
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -427,6 +442,7 @@ export default function ChatInputScreen() {
         {/* Input Bar */}
         <View style={[styles.inputBar, { backgroundColor: colors.surface, borderTopColor: colors.borderLight }]}>
           <TextInput
+            ref={inputRef}
             style={[
               styles.input,
               {

@@ -11,6 +11,14 @@ export const chatMessageRepo = {
     return rows.reverse();
   },
 
+  getRecentBotReplies: async (limit: number = 2): Promise<ChatMessage[]> => {
+    const rows = await fetchAll<ChatMessage>(
+      `SELECT * FROM chat_messages WHERE sender = 'bot' AND is_undone = 0 ORDER BY id DESC LIMIT ?`,
+      [limit]
+    );
+    return rows.reverse();
+  },
+
   add: async (
     sender: ChatSender,
     text: string,

@@ -1,21 +1,28 @@
 import React from 'react';
-import { WidgetTaskHandlerProps } from 'react-native-android-widget';
-import { DompetKuWidget, WidgetLabels } from './DompetKuWidget';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import {
+  requestWidgetUpdate,
+  WidgetRepresentation,
+  WidgetTaskHandlerProps,
+} from 'react-native-android-widget';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DompetKuWidget, WidgetLabels } from './DompetKuWidget';
+import { DompetKuChatWidget, ChatWidgetLabels } from './DompetKuChatWidget';
 import { transactionRepo } from '../database/repositories/transactionRepo';
 import { accountRepo } from '../database/repositories/accountRepo';
+import { chatMessageRepo } from '../database/repositories/chatMessageRepo';
 import { initDb } from '../database/migrations';
 import { formatCurrencyWithSetting } from '../utils/formatCurrency';
 import { CurrencySetting, defaultCurrency } from '../context/CurrencyContext';
+import type { WidgetThemeMode } from '../store/useWidgetStore';
 
-// Storage keys (harus konsisten dengan yang dipakai di app)
+// Storage keys (consistent with app)
 const CURRENCY_STORAGE_KEY = '@dompetku_currency_setting';
 const LANGUAGE_KEY = '@dompetku_language';
 const THEME_KEY = '@dompetku_theme_mode';
+const HIDE_BALANCE_KEY = '@dompetku_hide_balance';
 const WIDGET_PREFS_KEY = 'dompetku-widget-preferences';
 
-// Label widget per bahasa
 const WIDGET_LABELS: Record<string, WidgetLabels> = {
   id: {
     appName: 'DompetKu',
@@ -38,6 +45,21 @@ const WIDGET_LABELS: Record<string, WidgetLabels> = {
     recentTransactions: 'Recent Transactions',
     noTransactions: 'No transactions',
     transactionFallback: 'Transaction',
+  },
+};
+
+const CHAT_WIDGET_LABELS: Record<string, ChatWidgetLabels> = {
+  id: {
+    title: 'DompetKu Chat',
+    promptPlaceholder: 'Ketik transaksi... (cth: kopi 25rb)',
+    emptyHint: 'Belum ada catatan chat. Ketuk untuk mulai.',
+    privacyHidden: 'Pratinjau disembunyikan (Mode Privasi)',
+  },
+  en: {
+    title: 'DompetKu Chat',
+    promptPlaceholder: 'Type a transaction... (e.g. coffee 25k)',
+    emptyHint: 'No chat entries yet. Tap to start.',
+    privacyHidden: 'Preview hidden (Privacy Mode)',
   },
 };
 
@@ -70,78 +92,178 @@ async function loadIsDarkMode(): Promise<boolean> {
   return false;
 }
 
+export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentation> {
+  try {
+    await initDb();
+
+    const [recentTx, accounts, currencySetting, lang, isDarkMode] = await Promise.all([
+      transactionRepo.getRecent(3),
+      accountRepo.getAll(),
+      loadCurrencySetting(),
+      loadLanguage(),
+      loadIsDarkMode(),
+    ]);
+
+    let total = 0;
+    accounts.forEach((acc: any) => {
+      total += acc.balance || 0;
+    });
+
+    const formattedBalance = formatCurrencyWithSetting(total, currencySetting);
+    const formattedAmounts = (recentTx || []).map((tx) =>
+      formatCurrencyWithSetting(tx.amount, currencySetting)
+    );
+
+    let prefs = {
+      showQuickActions: true,
+      showRecentTransactions: true,
+      showTotalBalance: true,
+    };
+    const prefsStr = await AsyncStorage.getItem(WIDGET_PREFS_KEY);
+    if (prefsStr) {
+      try {
+        const parsed = JSON.parse(prefsStr);
+        if (parsed.state) prefs = { ...prefs, ...parsed.state };
+      } catch (e) {}
+    }
+
+    const labels = WIDGET_LABELS[lang] || WIDGET_LABELS.id;
+
+    return (
+      <DompetKuWidget
+        transactions={recentTx || []}
+        formattedBalance={formattedBalance}
+        formattedAmounts={formattedAmounts}
+        showQuickActions={prefs.showQuickActions}
+        showRecentTransactions={prefs.showRecentTransactions}
+        showTotalBalance={prefs.showTotalBalance}
+        isDarkMode={isDarkMode}
+        labels={labels}
+      />
+    );
+  } catch (err) {
+    console.error('Widget render error:', err);
+    return (
+      <DompetKuWidget
+        transactions={[]}
+        formattedBalance="–"
+        formattedAmounts={[]}
+        labels={WIDGET_LABELS.id}
+      />
+    );
+  }
+}
+
+export async function buildChatWidgetRepresentation(
+  widgetHeight?: number
+): Promise<WidgetRepresentation> {
+  try {
+    await initDb();
+
+    const [replies, lang, hideVal, prefsStr] = await Promise.all([
+      chatMessageRepo.getRecentBotReplies(2),
+      loadLanguage(),
+      AsyncStorage.getItem(HIDE_BALANCE_KEY),
+      AsyncStorage.getItem(WIDGET_PREFS_KEY),
+    ]);
+
+    const isHidden = hideVal === 'true';
+    const isCompact = typeof widgetHeight === 'number' && widgetHeight > 0 && widgetHeight < 105;
+    const recentReplies = replies.map((r) => r.text.replace(/\s*\n+\s*/g, ' · ').trim());
+    const labels = CHAT_WIDGET_LABELS[lang] || CHAT_WIDGET_LABELS.id;
+
+    let chatTheme: WidgetThemeMode = 'system';
+    if (prefsStr) {
+      try {
+        const parsed = JSON.parse(prefsStr);
+        const savedTheme = parsed?.state?.chatWidgetTheme;
+        if (savedTheme === 'system' || savedTheme === 'light' || savedTheme === 'dark') {
+          chatTheme = savedTheme;
+        }
+      } catch (e) {}
+    }
+
+    if (chatTheme === 'system') {
+      return {
+        light: (
+          <DompetKuChatWidget
+            recentReplies={recentReplies}
+            isHidden={isHidden}
+            isCompact={isCompact}
+            isDarkMode={false}
+            labels={labels}
+          />
+        ),
+        dark: (
+          <DompetKuChatWidget
+            recentReplies={recentReplies}
+            isHidden={isHidden}
+            isCompact={isCompact}
+            isDarkMode={true}
+            labels={labels}
+          />
+        ),
+      };
+    }
+
+    return (
+      <DompetKuChatWidget
+        recentReplies={recentReplies}
+        isHidden={isHidden}
+        isCompact={isCompact}
+        isDarkMode={chatTheme === 'dark'}
+        labels={labels}
+      />
+    );
+  } catch (err) {
+    console.error('Chat widget render error:', err);
+    return (
+      <DompetKuChatWidget
+        recentReplies={[]}
+        labels={CHAT_WIDGET_LABELS.id}
+      />
+    );
+  }
+}
+
+export function refreshMainWidget(): void {
+  if (Platform.OS !== 'android') return;
+  requestWidgetUpdate({
+    widgetName: 'DompetKuWidget',
+    renderWidget: () => buildMainWidgetRepresentation(),
+  }).catch(() => {});
+}
+
+export function refreshChatWidget(): void {
+  if (Platform.OS !== 'android') return;
+  requestWidgetUpdate({
+    widgetName: 'DompetKuChatWidget',
+    renderWidget: (info) => buildChatWidgetRepresentation(info.height),
+  }).catch(() => {});
+}
+
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   switch (props.widgetAction) {
     case 'WIDGET_ADDED':
     case 'WIDGET_UPDATE':
-    case 'WIDGET_RESIZED':
-      try {
-        // Ensure database tables and migrations exist on background cold start
-        await initDb();
-
-        // Parallel fetch semua data & konfigurasi
-        const [recentTx, accounts, currencySetting, lang, isDarkMode] = await Promise.all([
-          transactionRepo.getRecent(3),
-          accountRepo.getAll(),
-          loadCurrencySetting(),
-          loadLanguage(),
-          loadIsDarkMode(),
-        ]);
-
-        let total = 0;
-        accounts.forEach((acc: any) => { total += (acc.balance || 0); });
-
-        const formattedBalance = formatCurrencyWithSetting(total, currencySetting);
-        const formattedAmounts = (recentTx || []).map(tx => 
-          formatCurrencyWithSetting(tx.amount, currencySetting)
-        );
-
-        // Preferensi tampilan widget
-        let prefs = {
-          showQuickActions: true,
-          showRecentTransactions: true,
-          showTotalBalance: true,
-        };
-        const prefsStr = await AsyncStorage.getItem(WIDGET_PREFS_KEY);
-        if (prefsStr) {
-          try {
-            const parsed = JSON.parse(prefsStr);
-            if (parsed.state) prefs = { ...prefs, ...parsed.state };
-          } catch (e) {}
-        }
-
-        const labels = WIDGET_LABELS[lang] || WIDGET_LABELS['id'];
-
-        props.renderWidget(
-          <DompetKuWidget 
-            transactions={recentTx || []} 
-            formattedBalance={formattedBalance}
-            formattedAmounts={formattedAmounts}
-            showQuickActions={prefs.showQuickActions}
-            showRecentTransactions={prefs.showRecentTransactions}
-            showTotalBalance={prefs.showTotalBalance}
-            isDarkMode={isDarkMode}
-            labels={labels}
-          />
-        );
-      } catch (err) {
-        console.error('Widget render error:', err);
-        props.renderWidget(
-          <DompetKuWidget 
-            transactions={[]} 
-            formattedBalance="–"
-            formattedAmounts={[]}
-            labels={WIDGET_LABELS['id']}
-          />
-        );
+    case 'WIDGET_RESIZED': {
+      if (props.widgetInfo.widgetName === 'DompetKuChatWidget') {
+        const widget = await buildChatWidgetRepresentation(props.widgetInfo.height);
+        props.renderWidget(widget);
+      } else {
+        const widget = await buildMainWidgetRepresentation();
+        props.renderWidget(widget);
       }
       break;
+    }
 
     case 'WIDGET_DELETED':
       break;
 
     case 'WIDGET_CLICK':
-      if (props.clickAction === 'OPEN_INCOME') {
+      if (props.clickAction === 'OPEN_CHAT') {
+        Linking.openURL('dompetkufk://chat?autofocus=1');
+      } else if (props.clickAction === 'OPEN_INCOME') {
         Linking.openURL('dompetkufk://add-transaction?type=income');
       } else if (props.clickAction === 'OPEN_EXPENSE') {
         Linking.openURL('dompetkufk://add-transaction?type=expense');

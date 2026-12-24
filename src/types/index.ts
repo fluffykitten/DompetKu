@@ -5,7 +5,7 @@
 export type TransactionType = 'income' | 'expense';
 export type AccountType = 'cash' | 'bank' | 'ewallet';
 export type ThemeMode = 'light' | 'dark';
-export type SyncProvider = 'gopay' | 'shopeepay' | 'livin';
+export type SyncProvider = 'gopay' | 'shopeepay' | 'livin' | 'jago';
 export type PendingTransactionStatus = 'pending' | 'approved' | 'dismissed';
 export type ChatSender = 'user' | 'bot';
 

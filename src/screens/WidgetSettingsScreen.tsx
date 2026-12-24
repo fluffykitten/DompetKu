@@ -1,32 +1,43 @@
 import React from 'react';
-import { View, Text, StyleSheet, Switch, ScrollView, Platform } from 'react-native';
+import { View, Text, StyleSheet, Switch, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
-import { useWidgetStore } from '../store/useWidgetStore';
+import { useWidgetStore, WidgetThemeMode } from '../store/useWidgetStore';
+import { refreshChatWidget, refreshMainWidget } from '../widgets/WidgetTaskHandler';
+
+const THEME_OPTIONS: WidgetThemeMode[] = ['system', 'light', 'dark'];
 
 export const WidgetSettingsScreen: React.FC = () => {
   const { colors } = useTheme();
   const { t } = useTranslation();
-  const { showQuickActions, showRecentTransactions, showTotalBalance, setPreference } = useWidgetStore();
+  const {
+    showQuickActions,
+    showRecentTransactions,
+    showTotalBalance,
+    chatWidgetTheme,
+    setPreference,
+    setChatWidgetTheme,
+  } = useWidgetStore();
 
   const handleToggle = (
     key: 'showQuickActions' | 'showRecentTransactions' | 'showTotalBalance',
     val: boolean
   ) => {
     setPreference(key, val);
-    if (Platform.OS === 'android') {
-      try {
-        // Trigger widget refresh when native widget module is registered
-        const { requestWidgetUpdate } = require('react-native-android-widget');
-        if (typeof requestWidgetUpdate === 'function') {
-          requestWidgetUpdate({ widgetName: 'DompetKuWidget' }).catch(() => {});
-        }
-      } catch {
-        // Ignore when running outside a native widget build
-      }
-    }
+    refreshMainWidget();
+  };
+
+  const handleChatThemeChange = (theme: WidgetThemeMode) => {
+    setChatWidgetTheme(theme);
+    refreshChatWidget();
+  };
+
+  const getThemeLabel = (theme: WidgetThemeMode) => {
+    if (theme === 'light') return t('widget.themeLight');
+    if (theme === 'dark') return t('widget.themeDark');
+    return t('widget.themeSystem');
   };
 
   return (
@@ -78,6 +89,46 @@ export const WidgetSettingsScreen: React.FC = () => {
           </View>
         </View>
 
+        <View style={[styles.section, { backgroundColor: colors.surface }]}>
+          <View style={styles.themeBlock}>
+            <Text style={[Typography.body, { color: colors.text }]}>{t('widget.chatWidgetTheme')}</Text>
+            <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+              {t('widget.chatWidgetThemeDesc')}
+            </Text>
+            <View style={styles.themeChipsRow}>
+              {THEME_OPTIONS.map((option) => {
+                const isActive = chatWidgetTheme === option;
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    style={[
+                      styles.themeChip,
+                      {
+                        backgroundColor: isActive ? colors.primary : colors.chipBackground,
+                        borderColor: isActive ? colors.primary : colors.border,
+                      },
+                    ]}
+                    onPress={() => handleChatThemeChange(option)}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        Typography.bodySmall,
+                        {
+                          color: isActive ? '#FFFFFF' : colors.textSecondary,
+                          fontWeight: isActive ? '700' : '500',
+                        },
+                      ]}
+                    >
+                      {getThemeLabel(option)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+
         <View style={styles.infoBox}>
           <Text style={[Typography.bodySmall, { color: colors.textSecondary }]}>
             {t('widget.note')}
@@ -110,6 +161,22 @@ const styles = StyleSheet.create({
   settingText: {
     flex: 1,
     paddingRight: 16,
+  },
+  themeBlock: {
+    padding: 16,
+  },
+  themeChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  themeChip: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
   },
   infoBox: {
     paddingHorizontal: 20,

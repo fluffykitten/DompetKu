@@ -350,7 +350,7 @@ export default function TransactionsScreen() {
         style={[styles.chatFab, { backgroundColor: colors.surface, borderColor: colors.primary }]}
         onPress={() => {
           hapticLight();
-          (navigation as any).navigate('ChatInput');
+          (navigation as any).navigate('ChatTab');
         }}
         activeOpacity={0.85}
       >

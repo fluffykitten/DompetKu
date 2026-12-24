@@ -2,14 +2,18 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+export type WidgetThemeMode = 'system' | 'light' | 'dark';
+
 export interface WidgetPreferences {
   showQuickActions: boolean;
   showRecentTransactions: boolean;
   showTotalBalance: boolean;
+  chatWidgetTheme: WidgetThemeMode;
 }
 
 interface WidgetStore extends WidgetPreferences {
-  setPreference: (key: keyof WidgetPreferences, value: boolean) => void;
+  setPreference: (key: 'showQuickActions' | 'showRecentTransactions' | 'showTotalBalance', value: boolean) => void;
+  setChatWidgetTheme: (theme: WidgetThemeMode) => void;
 }
 
 export const useWidgetStore = create<WidgetStore>()(
@@ -18,7 +22,9 @@ export const useWidgetStore = create<WidgetStore>()(
       showQuickActions: true,
       showRecentTransactions: true,
       showTotalBalance: true,
-      setPreference: (key: keyof WidgetPreferences, value: boolean) => set({ [key]: value }),
+      chatWidgetTheme: 'system',
+      setPreference: (key, value) => set({ [key]: value }),
+      setChatWidgetTheme: (theme) => set({ chatWidgetTheme: theme }),
     }),
     {
       name: 'dompetku-widget-preferences',
@@ -27,6 +33,7 @@ export const useWidgetStore = create<WidgetStore>()(
         showQuickActions: state.showQuickActions,
         showRecentTransactions: state.showRecentTransactions,
         showTotalBalance: state.showTotalBalance,
+        chatWidgetTheme: state.chatWidgetTheme,
       }),
     }
   )

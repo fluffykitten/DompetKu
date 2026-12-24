@@ -1,5 +1,7 @@
 import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { Account, AccountType } from '../../types';
+import { toLocalISOString } from '../../utils/dateUtils';
+import i18n from '../../i18n';
 
 export const accountRepo = {
   getAll: async (type?: AccountType): Promise<Account[]> => {
@@ -17,11 +19,41 @@ export const accountRepo = {
   },
 
   create: async (account: Omit<Account, 'id' | 'is_default' | 'balance'> & { balance?: number }): Promise<number> => {
-    const result = await executeSql(
-      'INSERT INTO accounts (name, type, icon, color, balance, is_default) VALUES (?, ?, ?, ?, ?, 0)',
-      [account.name, account.type, account.icon, account.color, account.balance || 0]
-    );
-    return result.lastInsertRowId;
+    const initialBalance = Number(account.balance) || 0;
+    return await withTransaction(async () => {
+      const result = await executeSql(
+        'INSERT INTO accounts (name, type, icon, color, balance, is_default) VALUES (?, ?, ?, ?, ?, 0)',
+        [account.name, account.type, account.icon, account.color, initialBalance]
+      );
+      const newId = result.lastInsertRowId;
+
+      if (initialBalance > 0) {
+        const incomeCat = await fetchOne<{ id: number }>(
+          `SELECT id FROM categories
+           WHERE type = 'income'
+           ORDER BY CASE WHEN LOWER(name) IN ('lainnya', 'other', 'others') THEN 0 ELSE 1 END, id ASC
+           LIMIT 1`
+        );
+
+        if (incomeCat) {
+          const now = new Date();
+          await executeSql(
+            `INSERT INTO transactions (type, amount, category_id, account_id, date, note, created_at)
+             VALUES ('income', ?, ?, ?, ?, ?, ?)`,
+            [
+              initialBalance,
+              incomeCat.id,
+              newId,
+              toLocalISOString(now),
+              i18n.language === 'id' ? 'Saldo Awal' : 'Starting Balance',
+              now.toISOString(),
+            ]
+          );
+        }
+      }
+
+      return newId;
+    });
   },
 
   update: async (id: number, account: Partial<Omit<Account, 'id' | 'is_default' | 'balance'>>): Promise<boolean> => {

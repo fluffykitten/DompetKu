@@ -50,8 +50,8 @@ export default function AutoSyncSettingsScreen() {
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [config, setConfig] = useState<AutoSyncConfig>({
     enabled: false,
-    enabledProviders: { gopay: true, shopeepay: true, livin: true },
-    accountMap: { gopay: null, shopeepay: null, livin: null },
+    enabledProviders: { gopay: true, shopeepay: true, livin: true, jago: true },
+    accountMap: { gopay: null, shopeepay: null, livin: null, jago: null },
   });
   const [pendingCount, setPendingCount] = useState(0);
 

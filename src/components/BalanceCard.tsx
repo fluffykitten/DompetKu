@@ -8,6 +8,7 @@ import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTranslation } from 'react-i18next';
 import { hapticLight } from '../utils/haptics';
+import { refreshChatWidget } from '../widgets/WidgetTaskHandler';
 
 const HIDE_BALANCE_KEY = '@dompetku_hide_balance';
 const MASKED_VALUE = '••••••';
@@ -42,7 +43,9 @@ const BalanceCard = React.memo(function BalanceCard({
     hapticLight();
     setHidden((prev) => {
       const next = !prev;
-      AsyncStorage.setItem(HIDE_BALANCE_KEY, next ? 'true' : 'false').catch(() => {});
+      AsyncStorage.setItem(HIDE_BALANCE_KEY, next ? 'true' : 'false')
+        .then(() => refreshChatWidget())
+        .catch(() => {});
       return next;
     });
   };

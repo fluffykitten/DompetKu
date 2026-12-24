@@ -25,11 +25,13 @@ const DEFAULT_CONFIG: AutoSyncConfig = {
     gopay: true,
     shopeepay: true,
     livin: true,
+    jago: true,
   },
   accountMap: {
     gopay: null,
     shopeepay: null,
     livin: null,
+    jago: null,
   },
 };
 

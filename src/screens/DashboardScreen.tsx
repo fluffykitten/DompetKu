@@ -252,7 +252,7 @@ export default function DashboardScreen() {
   }, [quickButtons]);
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <ScrollView
         style={styles.container}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -330,15 +330,15 @@ export default function DashboardScreen() {
             style={[styles.transferBtn, { flex: 1, backgroundColor: colors.surface, borderColor: colors.primary + '40', borderWidth: 1 }]}
             onPress={() => {
               hapticLight();
-              navigation.navigate('ChatInput');
+              navigation.navigate('Budget');
             }}
             activeOpacity={0.7}
           >
             <View style={[styles.actionIconWrapper, { backgroundColor: colors.primary }]}>
-              <MaterialCommunityIcons name="chat-processing-outline" size={18} color="#fff" />
+              <MaterialCommunityIcons name="bullseye-arrow" size={18} color="#fff" />
             </View>
             <Text numberOfLines={1} style={[styles.actionText, { color: colors.primary }]}>
-              {t('chat.openChat')}
+              {t('navigation.budgets')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -442,7 +442,7 @@ export default function DashboardScreen() {
               <Text style={[styles.sectionTitle, Typography.h4, { color: colors.text }]}>
                 {t('navigation.budgets')}
               </Text>
-              <TouchableOpacity onPress={() => (navigation as any).navigate('BudgetTab')}>
+              <TouchableOpacity onPress={() => navigation.navigate('Budget')}>
                 <Text style={{ color: colors.primary, fontWeight: '500' }}>{t('dashboard.seeAll')}</Text>
               </TouchableOpacity>
             </View>
@@ -452,7 +452,7 @@ export default function DashboardScreen() {
                 <TouchableOpacity
                   key={budget.id}
                   style={{ marginBottom: 16 }}
-                  onPress={() => (navigation as any).navigate('BudgetTab')}
+                  onPress={() => navigation.navigate('Budget')}
                   activeOpacity={0.8}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8, justifyContent: 'space-between' }}>
