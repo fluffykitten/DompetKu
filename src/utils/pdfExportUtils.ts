@@ -377,7 +377,9 @@ const buildReportHtml = (args: BuildHtmlArgs): string => {
                 return `
                   <div class="budget-item">
                     <div class="budget-top">
-                      <span class="budget-name">${escapeHtml(b.category_name || '—')}</span>
+                      <span class="budget-name">${escapeHtml(
+                        b.parent_name ? `${b.parent_name} › ${b.category_name || '—'}` : (b.category_name || '—')
+                      )}</span>
                       <span class="status-pill ${statusClass}">${escapeHtml(statusLabel)}</span>
                     </div>
                     <div class="bar-track" style="margin:6px 0 4px;">
@@ -406,10 +408,13 @@ const buildReportHtml = (args: BuildHtmlArgs): string => {
               : d.toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' });
             const isIncome = tx.type === 'income';
             const sign = isIncome ? '+' : '-';
+            const catLabel = tx.parent_category_name
+              ? `${tx.parent_category_name} › ${tx.category_name || '—'}`
+              : (tx.category_name || '—');
             return `
               <tr>
                 <td class="col-date">${escapeHtml(dateStr)}</td>
-                <td>${escapeHtml(tx.category_name || '—')}</td>
+                <td>${escapeHtml(catLabel)}</td>
                 <td>${escapeHtml(tx.account_name || '—')}</td>
                 <td class="col-note">${escapeHtml(tx.note || '—')}</td>
                 <td class="col-amount ${isIncome ? 'amt-in' : 'amt-out'}">${sign} ${escapeHtml(fmt(tx.amount))}</td>
@@ -914,7 +919,8 @@ export const exportToPdf = async (
   const catMap = new Map<string, CategoryBreakdownItem>();
   for (const tx of transactions) {
     if (tx.type !== 'expense') continue;
-    const name = tx.category_name || (isId ? 'Lainnya' : 'Other');
+    // Roll up subcategory expenses into their parent category for a clean donut chart
+    const name = tx.parent_category_name || tx.category_name || (isId ? 'Lainnya' : 'Other');
     const existing = catMap.get(name);
     if (existing) {
       existing.total += tx.amount;

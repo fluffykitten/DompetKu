@@ -6,21 +6,50 @@ export const categoryRepo = {
   getAll: async (type?: TransactionType): Promise<Category[]> => {
     if (type) {
       return await fetchAll<Category>(
-        'SELECT * FROM categories WHERE type = ? ORDER BY name ASC',
+        `SELECT c.*, p.name as parent_name
+         FROM categories c
+         LEFT JOIN categories p ON c.parent_id = p.id
+         WHERE c.type = ?
+         ORDER BY COALESCE(c.parent_id, c.id) ASC, CASE WHEN c.parent_id IS NULL THEN 0 ELSE 1 END ASC, c.name ASC`,
         [type]
       );
     }
-    return await fetchAll<Category>('SELECT * FROM categories ORDER BY name ASC');
+    return await fetchAll<Category>(
+      `SELECT c.*, p.name as parent_name
+       FROM categories c
+       LEFT JOIN categories p ON c.parent_id = p.id
+       ORDER BY COALESCE(c.parent_id, c.id) ASC, CASE WHEN c.parent_id IS NULL THEN 0 ELSE 1 END ASC, c.name ASC`
+    );
   },
 
   getById: async (id: number): Promise<Category | null> => {
-    return await fetchOne<Category>('SELECT * FROM categories WHERE id = ?', [id]);
+    return await fetchOne<Category>(
+      `SELECT c.*, p.name as parent_name
+       FROM categories c
+       LEFT JOIN categories p ON c.parent_id = p.id
+       WHERE c.id = ?`,
+      [id]
+    );
   },
 
   create: async (category: Omit<Category, 'id' | 'is_default'>): Promise<number> => {
+    const parentId = category.parent_id ?? null;
+    if (parentId !== null) {
+      const parent = await fetchOne<{ id: number; parent_id: number | null; type: TransactionType }>(
+        'SELECT id, parent_id, type FROM categories WHERE id = ?',
+        [parentId]
+      );
+      if (!parent) {
+        throw new Error('Parent category not found');
+      }
+      if (parent.parent_id !== null) {
+        throw new Error('Subcategories can only be nested 1 level deep');
+      }
+    }
+
     const result = await executeSql(
-      'INSERT INTO categories (name, icon, color, type, is_default) VALUES (?, ?, ?, ?, 0)',
-      [category.name, category.icon, category.color, category.type]
+      'INSERT INTO categories (name, icon, color, type, is_default, parent_id) VALUES (?, ?, ?, ?, 0, ?)',
+      [category.name, category.icon, category.color, category.type, parentId]
     );
     bumpDbRevision();
     return result.lastInsertRowId;
@@ -56,6 +85,14 @@ export const categoryRepo = {
 
   delete: async (id: number): Promise<boolean> => {
     return await withTransaction(async () => {
+      const subCount = await fetchOne<{ count: number }>(
+        'SELECT count(*) as count FROM categories WHERE parent_id = ?',
+        [id]
+      );
+      if (subCount && subCount.count > 0) {
+        throw new Error('Cannot delete category: it has subcategories');
+      }
+
       const txCount = await fetchOne<{ count: number }>(
         'SELECT count(*) as count FROM transactions WHERE category_id = ?',
         [id]

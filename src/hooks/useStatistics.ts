@@ -31,15 +31,16 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
         args.push(categoryId);
       }
 
-      // 1. Expenses Breakdown by Category
+      // 1. Expenses Breakdown rolled up by Parent Category
       const expenseCatQuery = `
         SELECT
-          c.id as category_id, c.name as category_name, c.icon as category_icon, c.color as category_color,
+          p.id as category_id, p.name as category_name, p.icon as category_icon, p.color as category_color,
           SUM(t.amount) as total
         FROM transactions t
         JOIN categories c ON t.category_id = c.id
+        LEFT JOIN categories p ON p.id = COALESCE(c.parent_id, c.id)
         WHERE t.type = 'expense' AND t.date LIKE ? ${accountFilter} ${categoryFilter}
-        GROUP BY c.id
+        GROUP BY p.id
         ORDER BY total DESC
       `;
 

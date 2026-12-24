@@ -12,6 +12,7 @@ import { Account, AccountType } from '../types';
 import { useAccounts } from '../hooks/useAccounts';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTranslation } from 'react-i18next';
+import { MASKED_BALANCE, usePrivacyStore } from '../store/usePrivacyStore';
 
 const INITIAL_COLORS = [
   '#4CAF50', // Cash
@@ -32,6 +33,13 @@ export default function AccountsScreen() {
   const formatLocale = currency.groupSeparator === ',' ? 'en-US' : 'id-ID';
   
   const { accounts, addAccount, updateAccount, deleteAccount, setDefaultAccount } = useAccounts();
+  const hideBalance = usePrivacyStore((s) => s.hideBalance);
+  const privacyHydrated = usePrivacyStore((s) => s.hydrated);
+  const hydratePrivacy = usePrivacyStore((s) => s.hydrate);
+
+  useEffect(() => {
+    if (!privacyHydrated) hydratePrivacy();
+  }, [privacyHydrated, hydratePrivacy]);
 
   // Form State
   const [modalVisible, setModalVisible] = useState(false);
@@ -219,7 +227,7 @@ export default function AccountsScreen() {
                   )}
                 </View>
                 <Text style={[styles.accBalance, Typography.h4, { color: colors.text }]}>
-                  {formatCurrency(account.balance)}
+                  {hideBalance ? MASKED_BALANCE : formatCurrency(account.balance)}
                 </Text>
               </View>
               

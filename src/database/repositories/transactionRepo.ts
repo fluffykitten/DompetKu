@@ -19,9 +19,11 @@ export const transactionRepo = {
     let query = `
       SELECT t.*, 
              c.name as category_name, c.icon as category_icon, c.color as category_color,
+             p.name as parent_category_name,
              a.name as account_name, a.icon as account_icon, a.color as account_color
       FROM transactions t
       JOIN categories c ON t.category_id = c.id
+      LEFT JOIN categories p ON c.parent_id = p.id
       JOIN accounts a ON t.account_id = a.id
     `;
     
@@ -46,9 +48,11 @@ export const transactionRepo = {
     return await fetchOne<Transaction>(`
       SELECT t.*, 
              c.name as category_name, c.icon as category_icon, c.color as category_color,
+             p.name as parent_category_name,
              a.name as account_name, a.icon as account_icon, a.color as account_color
       FROM transactions t
       JOIN categories c ON t.category_id = c.id
+      LEFT JOIN categories p ON c.parent_id = p.id
       JOIN accounts a ON t.account_id = a.id
       WHERE t.id = ?
     `, [id]);

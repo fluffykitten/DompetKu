@@ -22,7 +22,7 @@ export default function BudgetScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
   const { t, i18n } = useTranslation();
-  const { currency } = useCurrency();
+  const { currency, formatCurrency } = useCurrency();
   const formatLocale = currency.groupSeparator === ',' ? 'en-US' : 'id-ID';
 
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
@@ -47,7 +47,12 @@ export default function BudgetScreen() {
   const [amountInput, setAmountInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCalculator, setShowCalculator] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
   const isFirstFocusRef = useRef(true);
+
+  const toggleExpand = (categoryId: number) => {
+    setExpandedIds((prev) => ({ ...prev, [categoryId]: !prev[categoryId] }));
+  };
   
   // Refresh on focus (skip initial mount since useBudgets already fetches)
   useEffect(() => {
@@ -161,7 +166,7 @@ export default function BudgetScreen() {
   const selectedCategory = categories.find((c) => c.id === selectedCategoryId);
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
       
       {/* Month Navigation */}
       <View style={[styles.header, { backgroundColor: colors.surface }]}>
@@ -212,32 +217,129 @@ export default function BudgetScreen() {
               </Text>
             </View>
           ) : (
-            budgets.map(budget => (
-              <TouchableOpacity 
-                key={budget.id} 
-                style={[styles.budgetCard, { backgroundColor: colors.surface }]}
-                onPress={() => handleOpenEditModal(budget.category_id, budget.amount)}
-              >
-                <View style={styles.budgetCardHeader}>
-                  <View style={styles.categoryInfo}>
-                    <View style={[styles.iconWrapper, { backgroundColor: (budget.category_color || colors.primary) + '20' }]}>
-                      <MaterialCommunityIcons name={(budget.category_icon as any) || 'help-circle'} size={20} color={budget.category_color} />
+            budgets.map((budget) => {
+              const hasChildren = Boolean(budget.children && budget.children.length > 0);
+              const isExpanded = expandedIds[budget.category_id] ?? true;
+              const allocated = budget.allocated || 0;
+              const unallocated = budget.unallocated ?? (budget.amount - allocated);
+              const isOverAllocated = !budget.is_virtual && hasChildren && unallocated < 0;
+
+              return (
+                <View
+                  key={budget.id}
+                  style={[styles.budgetCard, { backgroundColor: colors.surface }]}
+                >
+                  <TouchableOpacity
+                    style={styles.budgetCardHeader}
+                    onPress={() => handleOpenEditModal(budget.category_id, budget.is_virtual ? 0 : budget.amount)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={[styles.categoryInfo, { flex: 1 }]}>
+                      <View style={[styles.iconWrapper, { backgroundColor: (budget.category_color || colors.primary) + '20' }]}>
+                        <MaterialCommunityIcons
+                          name={(budget.category_icon as any) || 'help-circle'}
+                          size={20}
+                          color={budget.category_color}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[Typography.body, { color: colors.text, fontWeight: '600' }]} numberOfLines={1}>
+                          {budget.category_name}
+                        </Text>
+                        {budget.is_virtual && (
+                          <Text style={[Typography.caption, { color: colors.textLight }]}>
+                            {t('budget.autoSumLabel')}
+                          </Text>
+                        )}
+                      </View>
                     </View>
-                    <Text style={[Typography.body, { color: colors.text, fontWeight: '600' }]}>
-                      {budget.category_name}
-                    </Text>
-                  </View>
-                  <MaterialCommunityIcons name="pencil" size={16} color={colors.textLight} />
+                    <View style={styles.cardHeaderActions}>
+                      {hasChildren && (
+                        <TouchableOpacity
+                          onPress={() => toggleExpand(budget.category_id)}
+                          style={{ padding: 4, marginRight: 4 }}
+                        >
+                          <MaterialCommunityIcons
+                            name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                            size={22}
+                            color={colors.textSecondary}
+                          />
+                        </TouchableOpacity>
+                      )}
+                      <MaterialCommunityIcons name="pencil" size={16} color={colors.textLight} />
+                    </View>
+                  </TouchableOpacity>
+
+                  <BudgetProgressBar
+                    label=""
+                    spent={budget.spent || 0}
+                    total={budget.amount}
+                    color={budget.category_color}
+                  />
+
+                  {hasChildren && !budget.is_virtual && (
+                    <View style={[styles.allocRow, { borderTopColor: colors.borderLight }]}>
+                      <Text style={[styles.allocText, { color: colors.textSecondary }]}>
+                        {t('budget.allocated')}: {formatCurrency(allocated)}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.allocText,
+                          {
+                            color: isOverAllocated ? colors.danger : colors.income,
+                            fontWeight: '600',
+                          },
+                        ]}
+                      >
+                        {isOverAllocated
+                          ? `${t('budget.overAllocated')}: ${formatCurrency(Math.abs(unallocated))}`
+                          : `${t('budget.unallocated')}: ${formatCurrency(unallocated)}`}
+                      </Text>
+                    </View>
+                  )}
+
+                  {hasChildren && isExpanded && (
+                    <View style={[styles.childrenContainer, { borderTopColor: colors.borderLight }]}>
+                      {budget.children!.map((sub) => (
+                        <TouchableOpacity
+                          key={sub.id}
+                          style={styles.subBudgetItem}
+                          onPress={() => handleOpenEditModal(sub.category_id, sub.amount)}
+                          activeOpacity={0.75}
+                        >
+                          <View style={styles.subBudgetHeader}>
+                            <View style={styles.categoryInfo}>
+                              <View
+                                style={[
+                                  styles.subIconWrapper,
+                                  { backgroundColor: (sub.category_color || colors.primary) + '20' },
+                                ]}
+                              >
+                                <MaterialCommunityIcons
+                                  name={(sub.category_icon as any) || 'help-circle'}
+                                  size={14}
+                                  color={sub.category_color}
+                                />
+                              </View>
+                              <Text style={[Typography.bodySmall, { color: colors.text, fontWeight: '600' }]}>
+                                {sub.category_name}
+                              </Text>
+                            </View>
+                            <MaterialCommunityIcons name="pencil" size={14} color={colors.textLight} />
+                          </View>
+                          <BudgetProgressBar
+                            label=""
+                            spent={sub.spent || 0}
+                            total={sub.amount}
+                            color={sub.category_color}
+                          />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
                 </View>
-                
-                <BudgetProgressBar
-                  label=""
-                  spent={budget.spent || 0}
-                  total={budget.amount}
-                  color={budget.category_color}
-                />
-              </TouchableOpacity>
-            ))
+              );
+            })
           )}
         </View>
 
@@ -511,5 +613,45 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  cardHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  allocRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingTop: 10,
+    marginTop: 4,
+    borderTopWidth: 1,
+  },
+  allocText: {
+    fontSize: 11.5,
+    fontVariant: ['tabular-nums'],
+  },
+  childrenContainer: {
+    marginTop: 12,
+    paddingTop: 12,
+    paddingLeft: 12,
+    borderTopWidth: 1,
+  },
+  subBudgetItem: {
+    marginBottom: 8,
+  },
+  subBudgetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  subIconWrapper: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
   },
 });

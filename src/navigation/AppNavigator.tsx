@@ -43,7 +43,7 @@ export type RootStackParamList = {
   WidgetSettings: undefined;
   AutoSyncSettings: undefined;
   PendingTransactions: undefined;
-  Budget: undefined;
+  Settings: undefined;
 };
 
 export type MainTabParamList = {
@@ -51,7 +51,7 @@ export type MainTabParamList = {
   Transactions: undefined;
   ChatTab: { autoFocus?: boolean } | undefined;
   Statistics: undefined;
-  Settings: undefined;
+  BudgetTab: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -78,8 +78,8 @@ function TabNavigator() {
             iconName = focused ? 'chat-processing' : 'chat-processing-outline';
           } else if (route.name === 'Statistics') {
             iconName = focused ? 'chart-bar' : 'chart-bar-stacked';
-          } else if (route.name === 'Settings') {
-            iconName = focused ? 'cog' : 'cog-outline';
+          } else if (route.name === 'BudgetTab') {
+            iconName = focused ? 'bullseye' : 'bullseye-arrow';
           }
 
           return <MaterialCommunityIcons name={iconName} size={size} color={color} />;
@@ -136,9 +136,9 @@ function TabNavigator() {
         options={{ title: t('navigation.statistics') }}
       />
       <Tab.Screen 
-        name="Settings" 
-        component={SettingsScreen} 
-        options={{ title: t('navigation.settings') }}
+        name="BudgetTab" 
+        component={BudgetScreen} 
+        options={{ title: t('navigation.budgets') }}
       />
     </Tab.Navigator>
   );
@@ -322,9 +322,9 @@ export default function AppNavigator() {
           options={{ title: t('navigation.pendingTransactions') }}
         />
         <Stack.Screen 
-          name="Budget" 
-          component={BudgetScreen} 
-          options={{ title: t('navigation.budgets') }}
+          name="Settings" 
+          component={SettingsScreen} 
+          options={{ title: t('navigation.settings') }}
         />
       </Stack.Navigator>
     </NavigationContainer>

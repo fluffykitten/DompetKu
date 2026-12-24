@@ -6,12 +6,15 @@ export interface ParsedChatTransactionItem {
   note: string;
   account: Account | null;
   suggestedCategoryName: string;
+  matchedCategoryId?: number | null;
+  matchedCategoryLabel?: string | null;
   date: Date;
 }
 
 export type ChatIntent =
   | { kind: 'query_balance'; account?: Account }
   | { kind: 'query_monthly'; filterType?: 'income' | 'expense' }
+  | { kind: 'query_budget'; categoryQuery?: string }
   | { kind: 'transfer'; amount: number; fromAccount: Account; toAccount: Account; date: Date }
   | { kind: 'transactions'; items: ParsedChatTransactionItem[] }
   | { kind: 'unknown' };
@@ -156,10 +159,87 @@ function splitMultiItems(raw: string): string[] {
     .filter(Boolean);
 }
 
-function cleanNote(raw: string, matchedAmount: string, matchedAccount: Account | null): string {
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function formatCategoryLabel(cat: Category, allCategories: Category[]): string {
+  if (cat.parent_name) return `${cat.parent_name} › ${cat.name}`;
+  if (cat.parent_id != null) {
+    const parent = allCategories.find((c) => c.id === cat.parent_id);
+    if (parent) return `${parent.name} › ${cat.name}`;
+  }
+  return cat.name;
+}
+
+function matchExplicitOrSmartCategory(
+  rawSeg: string,
+  type: TransactionType,
+  categories: Category[]
+): { category: Category | null; strippedToken: string | null } {
+  const ofType = categories.filter((c) => c.type === type);
+  if (ofType.length === 0) return { category: null, strippedToken: null };
+
+  // 1) Explicit "parent/sub" syntax (e.g. "tagihan/listrik 200k")
+  const slashMatch = rawSeg.match(/([A-Za-z0-9_]+)\/([A-Za-z0-9_]+)/);
+  if (slashMatch) {
+    const parentLower = slashMatch[1].toLowerCase();
+    const subLower = slashMatch[2].toLowerCase();
+    const found = ofType.find((c) => {
+      if (c.name.toLowerCase() !== subLower) return false;
+      if (c.parent_name && c.parent_name.toLowerCase() === parentLower) return true;
+      if (c.parent_id != null) {
+        const p = ofType.find((x) => x.id === c.parent_id);
+        return p ? p.name.toLowerCase() === parentLower : false;
+      }
+      return false;
+    });
+    if (found) return { category: found, strippedToken: slashMatch[0] };
+  }
+
+  // 2) Explicit "#tag" syntax (e.g. "#listrik 200k")
+  const hashMatch = rawSeg.match(/#([A-Za-z0-9_]+)/);
+  if (hashMatch) {
+    const tagLower = hashMatch[1].toLowerCase();
+    // Prefer subcategories over parents if names collide
+    const subHit = ofType.find((c) => c.parent_id != null && c.name.toLowerCase() === tagLower);
+    if (subHit) return { category: subHit, strippedToken: hashMatch[0] };
+    const parentHit = ofType.find((c) => c.name.toLowerCase() === tagLower);
+    if (parentHit) return { category: parentHit, strippedToken: hashMatch[0] };
+  }
+
+  // 3) Smart auto-match: prefer subcategories first, longer names first
+  const segLower = rawSeg.toLowerCase();
+  const ordered = [...ofType].sort((a, b) => {
+    const aSub = a.parent_id != null ? 1 : 0;
+    const bSub = b.parent_id != null ? 1 : 0;
+    if (aSub !== bSub) return bSub - aSub;
+    return b.name.length - a.name.length;
+  });
+
+  for (const cat of ordered) {
+    const nameLower = cat.name.toLowerCase();
+    if (nameLower.length < 2) continue;
+    if (new RegExp(`\\b${escapeRegex(nameLower)}\\b`, 'i').test(segLower)) {
+      return { category: cat, strippedToken: null };
+    }
+  }
+
+  return { category: null, strippedToken: null };
+}
+
+function cleanNote(
+  raw: string,
+  matchedAmount: string,
+  matchedAccount: Account | null,
+  strippedCategoryToken?: string | null
+): string {
   let note = raw.replace(matchedAmount, ' ');
+  if (strippedCategoryToken) {
+    note = note.replace(strippedCategoryToken, ' ');
+  }
   if (matchedAccount) {
-    const escaped = matchedAccount.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = escapeRegex(matchedAccount.name);
     note = note.replace(new RegExp(`\\b(?:pakai|via|pake|dengan|dari|ke|at|from|to|using|with)?\\s*${escaped}\\b`, 'gi'), ' ');
   }
   note = note
@@ -186,7 +266,17 @@ export function parseChatIntent(
     return { kind: 'query_balance', account: acc || undefined };
   }
 
-  // 2) Quick Monthly Summary Query (only when no amount present)
+  // 2) Quick Budget Query (only when no amount present)
+  if (!amountProbe && /\b(budget|anggaran|sisa)\b/i.test(lower)) {
+    const cleaned = lower
+      .replace(/\b(cek|check|show|lihat|status|sisa|budget|anggaran|bulan ini|this month|remaining|left|how much|berapa|yang)\b/gi, ' ')
+      .replace(/[?!.,#]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return { kind: 'query_budget', categoryQuery: cleaned || undefined };
+  }
+
+  // 3) Quick Monthly Summary Query (only when no amount present)
   if (!amountProbe && /\b(bulan ini|this month|pengeluaran|pemasukan|spending|ringkasan|summary)\b/i.test(lower)) {
     let filterType: 'income' | 'expense' | undefined;
     if (/\b(pengeluaran|spending|expense|keluar)\b/i.test(lower) && !/\b(pemasukan|income|masuk)\b/i.test(lower)) {
@@ -231,7 +321,10 @@ export function parseChatIntent(
     const type: TransactionType = isIncome ? 'income' : 'expense';
     const account = matchAccount(segLower, accounts);
     const { date } = extractRelativeDate(segLower);
-    const note = cleanNote(seg, amt.matched, account) || (type === 'income' ? 'Pemasukan' : 'Pengeluaran');
+    const { category: matchedCat, strippedToken } = matchExplicitOrSmartCategory(seg, type, categories);
+    const note =
+      cleanNote(seg, amt.matched, account, strippedToken) ||
+      (matchedCat ? matchedCat.name : type === 'income' ? 'Pemasukan' : 'Pengeluaran');
     const suggestedCategoryName = suggestCategoryName(type, segLower, categories);
 
     items.push({
@@ -240,6 +333,8 @@ export function parseChatIntent(
       note,
       account,
       suggestedCategoryName,
+      matchedCategoryId: matchedCat?.id ?? null,
+      matchedCategoryLabel: matchedCat ? formatCategoryLabel(matchedCat, categories) : null,
       date,
     });
   }

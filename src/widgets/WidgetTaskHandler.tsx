@@ -1,5 +1,5 @@
 import React from 'react';
-import { Linking, Platform } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
 import {
   requestWidgetUpdate,
   WidgetRepresentation,
@@ -8,6 +8,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DompetKuWidget, WidgetLabels } from './DompetKuWidget';
 import { DompetKuChatWidget, ChatWidgetLabels } from './DompetKuChatWidget';
+import { DompetKuQuickChatWidget } from './DompetKuQuickChatWidget';
 import { transactionRepo } from '../database/repositories/transactionRepo';
 import { accountRepo } from '../database/repositories/accountRepo';
 import { chatMessageRepo } from '../database/repositories/chatMessageRepo';
@@ -275,12 +276,24 @@ export function refreshChatWidget(): void {
   }).catch(() => {});
 }
 
+export async function buildQuickChatWidgetRepresentation(): Promise<WidgetRepresentation> {
+  const lang = await loadLanguage();
+  const label = lang === 'en' ? 'Quick Chat' : 'Chat Cepat';
+  return {
+    light: <DompetKuQuickChatWidget label={label} isDarkMode={false} />,
+    dark: <DompetKuQuickChatWidget label={label} isDarkMode={true} />,
+  };
+}
+
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   switch (props.widgetAction) {
     case 'WIDGET_ADDED':
     case 'WIDGET_UPDATE':
     case 'WIDGET_RESIZED': {
-      if (props.widgetInfo.widgetName === 'DompetKuChatWidget') {
+      if (props.widgetInfo.widgetName === 'DompetKuQuickChatWidget') {
+        const widget = await buildQuickChatWidgetRepresentation();
+        props.renderWidget(widget);
+      } else if (props.widgetInfo.widgetName === 'DompetKuChatWidget') {
         const widget = await buildChatWidgetRepresentation(props.widgetInfo.height);
         props.renderWidget(widget);
       } else {
@@ -294,7 +307,16 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
       break;
 
     case 'WIDGET_CLICK':
-      if (props.clickAction === 'OPEN_CHAT') {
+      if (props.clickAction === 'OPEN_QUICK_CHAT') {
+        const quickChat = NativeModules.QuickChat;
+        if (quickChat?.openQuickChat) {
+          quickChat.openQuickChat().catch(() => {
+            Linking.openURL('dompetkufk://chat?autofocus=1');
+          });
+        } else {
+          Linking.openURL('dompetkufk://chat?autofocus=1');
+        }
+      } else if (props.clickAction === 'OPEN_CHAT') {
         Linking.openURL('dompetkufk://chat?autofocus=1');
       } else if (props.clickAction === 'OPEN_INCOME') {
         Linking.openURL('dompetkufk://add-transaction?type=income');

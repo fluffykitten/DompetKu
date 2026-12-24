@@ -2,7 +2,7 @@
   "expo": {
     "name": "DompetKu",
     "slug": "dompetku-fluffykitten",
-    "version": "2.4.0",
+    "version": "2.5.0",
     "scheme": "dompetkufk",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -26,7 +26,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.fluffykitteninc.dompetkufluffykitten",
-      "versionCode": 6
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/icon.png"
@@ -36,6 +36,7 @@
       "expo-sqlite",
       "./plugins/withNotificationSync",
       "./plugins/withAppUpdater",
+      "./plugins/withQuickChat",
       [
         "react-native-android-widget",
         {
@@ -61,6 +62,18 @@
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
               "description": "Catat transaksi cepat via Chat",
+              "previewImage": "./assets/icon.png",
+              "updatePeriodMillis": 3600000
+            },
+            {
+              "name": "DompetKuQuickChatWidget",
+              "label": "DompetKu Quick Chat",
+              "minWidth": "110dp",
+              "minHeight": "40dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 1,
+              "resizeMode": "horizontal|vertical",
+              "description": "Tombol cepat catat transaksi via Chat",
               "previewImage": "./assets/icon.png",
               "updatePeriodMillis": 3600000
             }

@@ -66,6 +66,9 @@ export interface Category {
   color: string;
   type: TransactionType;
   is_default: number;
+  parent_id?: number | null;
+  // Joined fields
+  parent_name?: string | null;
 }
 
 export interface Transaction {
@@ -81,6 +84,7 @@ export interface Transaction {
   category_name?: string;
   category_icon?: string;
   category_color?: string;
+  parent_category_name?: string | null;
   account_name?: string;
   account_icon?: string;
   account_color?: string;
@@ -92,11 +96,17 @@ export interface Budget {
   amount: number;
   month: number;
   year: number;
-  // Joined fields
+  // Joined / computed fields
   category_name?: string;
   category_icon?: string;
   category_color?: string;
   spent?: number;
+  parent_id?: number | null;
+  parent_name?: string | null;
+  is_virtual?: boolean;
+  children?: Budget[];
+  allocated?: number;
+  unallocated?: number;
 }
 
 export interface QuickButton {

@@ -7,6 +7,7 @@ import {
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Alert,
   ScrollView,
@@ -25,6 +26,7 @@ import { Account, Category, ChatMessage } from '../types';
 import { fetchAll, withTransaction } from '../database/db';
 import { chatMessageRepo } from '../database/repositories/chatMessageRepo';
 import { transactionRepo } from '../database/repositories/transactionRepo';
+import { budgetRepo } from '../database/repositories/budgetRepo';
 import { merchantRuleRepo } from '../database/repositories/merchantRuleRepo';
 import { parseChatIntent } from '../utils/chatParser';
 import { toLocalISOString } from '../utils/dateUtils';
@@ -32,6 +34,16 @@ import { hapticLight, hapticSuccess } from '../utils/haptics';
 import { refreshChatWidget } from '../widgets/WidgetTaskHandler';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+
+const formatCategoryLabel = (cat: Category | undefined, categories: Category[]): string => {
+  if (!cat) return '—';
+  if (cat.parent_name) return `${cat.parent_name} › ${cat.name}`;
+  if (cat.parent_id != null) {
+    const parent = categories.find((c) => c.id === cat.parent_id);
+    if (parent) return `${parent.name} › ${cat.name}`;
+  }
+  return cat.name;
+};
 
 const resolveCategoryId = (
   categories: Category[],
@@ -70,6 +82,7 @@ export default function ChatInputScreen() {
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [busyMsgIds, setBusyMsgIds] = useState<Record<number, boolean>>({});
+  const [helpVisible, setHelpVisible] = useState(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const inputRef = useRef<TextInput>(null);
 
@@ -117,12 +130,21 @@ export default function ChatInputScreen() {
   useEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <TouchableOpacity onPress={handleClearChat} style={{ padding: 6 }}>
-          <MaterialCommunityIcons name="delete-sweep-outline" size={24} color={colors.textSecondary} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <TouchableOpacity
+            onPress={() => setHelpVisible(true)}
+            style={{ padding: 6 }}
+            accessibilityLabel={t('chat.helpTitle')}
+          >
+            <MaterialCommunityIcons name="help-circle-outline" size={24} color={colors.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleClearChat} style={{ padding: 6 }}>
+            <MaterialCommunityIcons name="delete-sweep-outline" size={24} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
       ),
     });
-  }, [navigation, handleClearChat, colors.textSecondary]);
+  }, [navigation, handleClearChat, colors.primary, colors.textSecondary, t]);
 
   const scrollToEnd = () => {
     setTimeout(() => {
@@ -144,7 +166,11 @@ export default function ChatInputScreen() {
 
       const [accounts, categories] = await Promise.all([
         fetchAll<Account>('SELECT * FROM accounts ORDER BY is_default DESC, name ASC'),
-        fetchAll<Category>('SELECT * FROM categories'),
+        fetchAll<Category>(
+          `SELECT c.*, p.name as parent_name
+           FROM categories c
+           LEFT JOIN categories p ON c.parent_id = p.id`
+        ),
       ]);
 
       const intent = parseChatIntent(raw, accounts, categories);
@@ -164,6 +190,61 @@ export default function ChatInputScreen() {
             .map((a) => `• ${a.name}: ${formatCurrency(a.balance)}`)
             .join('\n');
           botText = `${t('chat.balanceReply', { total: formatCurrency(total) })}${breakdown ? `\n${breakdown}` : ''}`;
+        }
+      } else if (intent.kind === 'query_budget') {
+        hapticLight();
+        const now = new Date();
+        const m = now.getMonth() + 1;
+        const y = now.getFullYear();
+        const budgetTree = await budgetRepo.getByMonth(m, y);
+
+        if (budgetTree.length === 0) {
+          botText = t('chat.budgetEmpty');
+        } else if (intent.categoryQuery) {
+          const q = intent.categoryQuery.toLowerCase();
+          const allNodes = budgetTree.flatMap((p) => [p, ...(p.children || [])]);
+          const matched = allNodes.find(
+            (b) => (b.category_name || '').toLowerCase().includes(q)
+          );
+          if (!matched) {
+            botText = t('chat.budgetNotFound', { query: intent.categoryQuery });
+          } else {
+            const label = matched.parent_name
+              ? `${matched.parent_name} › ${matched.category_name}`
+              : (matched.category_name || '—');
+            const spent = matched.spent || 0;
+            const pct = matched.amount > 0 ? Math.round((spent / matched.amount) * 100) : 0;
+            const rem = matched.amount - spent;
+            const lines = [
+              `${label}: ${formatCurrency(spent)} / ${formatCurrency(matched.amount)} (${pct}%)`,
+              rem >= 0
+                ? `${t('budget.remaining')}: ${formatCurrency(rem)}`
+                : `${t('chat.budgetExceeded')}: ${formatCurrency(Math.abs(rem))}`,
+            ];
+            if (matched.children && matched.children.length > 0) {
+              for (const child of matched.children) {
+                const cSpent = child.spent || 0;
+                const cPct = child.amount > 0 ? Math.round((cSpent / child.amount) * 100) : 0;
+                lines.push(`• ${child.category_name}: ${formatCurrency(cSpent)} / ${formatCurrency(child.amount)} (${cPct}%)`);
+              }
+            }
+            botText = lines.join('\n');
+          }
+        } else {
+          const lines: string[] = [];
+          for (const parent of budgetTree) {
+            const spent = parent.spent || 0;
+            const pct = parent.amount > 0 ? Math.round((spent / parent.amount) * 100) : 0;
+            lines.push(`• ${parent.category_name}: ${formatCurrency(spent)} / ${formatCurrency(parent.amount)} (${pct}%)`);
+            if (parent.children && parent.children.length > 0) {
+              for (const child of parent.children) {
+                const cSpent = child.spent || 0;
+                const cPct = child.amount > 0 ? Math.round((cSpent / child.amount) * 100) : 0;
+                lines.push(`  ↳ ${child.category_name}: ${formatCurrency(cSpent)} / ${formatCurrency(child.amount)} (${cPct}%)`);
+              }
+            }
+          }
+          botText = `${t('budget.title')}:\n${lines.join('\n')}`;
         }
       } else if (intent.kind === 'query_monthly') {
         hapticLight();
@@ -201,6 +282,7 @@ export default function ChatInputScreen() {
         } else {
           const defaultAccount = accounts.find((a) => a.is_default === 1) || accounts[0];
           const summaries: string[] = [];
+          const resolvedMeta: Array<{ accountName: string; categoryLabel: string; categoryId: number; parentId: number | null; type: 'income' | 'expense'; note: string; amount: number }> = [];
           let totalAmt = 0;
 
           await withTransaction(async () => {
@@ -208,11 +290,13 @@ export default function ChatInputScreen() {
               const targetAcc = item.account || defaultAccount;
               const learnedCatId = await merchantRuleRepo.getCategoryForMerchant(item.note, item.type);
               const catId =
+                item.matchedCategoryId ??
                 learnedCatId ??
                 resolveCategoryId(categories, item.type, item.suggestedCategoryName);
               if (!catId) continue;
 
               const catObj = categories.find((c) => c.id === catId);
+              const catLabel = formatCategoryLabel(catObj, categories);
               const id = await transactionRepo.create({
                 type: item.type,
                 amount: item.amount,
@@ -223,24 +307,29 @@ export default function ChatInputScreen() {
               });
               txIds.push(id);
               totalAmt += item.amount;
+              resolvedMeta.push({
+                accountName: targetAcc.name,
+                categoryLabel: catLabel,
+                categoryId: catId,
+                parentId: catObj?.parent_id ?? null,
+                type: item.type,
+                note: item.note,
+                amount: item.amount,
+              });
               summaries.push(
-                `• ${item.type === 'income' ? '+' : '-'}${formatCurrency(item.amount)} ${item.note} (${targetAcc.name} • ${catObj?.name || '—'})`
+                `• ${item.type === 'income' ? '+' : '-'}${formatCurrency(item.amount)} ${item.note} (${targetAcc.name} • ${catLabel})`
               );
             }
           });
 
-          if (txIds.length === 1) {
-            const first = intent.items[0];
-            const targetAcc = first.account || defaultAccount;
-            const learnedCatId = await merchantRuleRepo.getCategoryForMerchant(first.note, first.type);
-            const catId = learnedCatId ?? resolveCategoryId(categories, first.type, first.suggestedCategoryName);
-            const catObj = categories.find((c) => c.id === catId);
+          if (txIds.length === 1 && resolvedMeta.length === 1) {
+            const first = resolvedMeta[0];
             botText = t('chat.loggedSingle', {
               type: first.type === 'income' ? t('common.income') : t('common.expense'),
               note: first.note,
               amount: formatCurrency(first.amount),
-              account: targetAcc.name,
-              category: catObj?.name || '—',
+              account: first.accountName,
+              category: first.categoryLabel,
             });
           } else {
             botText = `${t('chat.loggedMulti', {
@@ -248,6 +337,37 @@ export default function ChatInputScreen() {
               total: formatCurrency(totalAmt),
             })}\n${summaries.join('\n')}`;
           }
+
+          // Append inline budget warnings (80% warning / >100% exceeded) for logged expenses
+          const expenseTargets = new Set<number>();
+          for (const m of resolvedMeta) {
+            if (m.type === 'expense') {
+              expenseTargets.add(m.categoryId);
+              if (m.parentId != null) expenseTargets.add(m.parentId);
+            }
+          }
+          if (expenseTargets.size > 0) {
+            const now = new Date();
+            const budgetTree = await budgetRepo.getByMonth(now.getMonth() + 1, now.getFullYear());
+            const allBudgetNodes = budgetTree.flatMap((p) => [p, ...(p.children || [])]);
+            const warnings: string[] = [];
+            for (const b of allBudgetNodes) {
+              if (!expenseTargets.has(b.category_id) || b.amount <= 0) continue;
+              const spent = b.spent || 0;
+              const pct = (spent / b.amount) * 100;
+              if (pct >= 80) {
+                const label = b.parent_name
+                  ? `${b.parent_name} › ${b.category_name}`
+                  : (b.category_name || '—');
+                const tag = pct > 100 ? t('chat.budgetExceeded') : t('chat.budgetWarning');
+                warnings.push(`⚠️ ${tag} ${label}: ${pct.toFixed(0)}% (${formatCurrency(spent)} / ${formatCurrency(b.amount)})`);
+              }
+            }
+            if (warnings.length > 0) {
+              botText += `\n${warnings.join('\n')}`;
+            }
+          }
+
           if (txIds.length > 0) hapticSuccess();
         }
       } else {
@@ -313,6 +433,7 @@ export default function ChatInputScreen() {
 
   const suggestions = [
     t('chat.chipBalance'),
+    t('chat.chipBudget'),
     t('chat.chipMonth'),
     t('chat.chipSampleExpense'),
     t('chat.chipSampleTransfer'),
@@ -471,12 +592,115 @@ export default function ChatInputScreen() {
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
+
+      {/* Read-only Chat Commands Help Sheet */}
+      <Modal
+        visible={helpVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setHelpVisible(false)}
+      >
+        <View style={styles.helpOverlay}>
+          <TouchableOpacity
+            style={styles.helpBackdrop}
+            activeOpacity={1}
+            onPress={() => setHelpVisible(false)}
+          />
+          <View style={[styles.helpSheet, { backgroundColor: colors.surface }]}>
+            <View style={[styles.helpHeader, { borderBottomColor: colors.borderLight }]}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={[Typography.h4, { color: colors.text }]}>{t('chat.helpTitle')}</Text>
+                <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+                  {t('chat.helpSubtitle')}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setHelpVisible(false)} style={{ padding: 4 }}>
+                <MaterialCommunityIcons name="close" size={24} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.helpBody} showsVerticalScrollIndicator={false}>
+              {[
+                { icon: 'cash-plus', title: t('chat.helpExpenseIncomeTitle'), body: t('chat.helpExpenseIncomeBody') },
+                { icon: 'tag-outline', title: t('chat.helpSubcategoriesTitle'), body: t('chat.helpSubcategoriesBody') },
+                { icon: 'swap-horizontal', title: t('chat.helpTransfersTitle'), body: t('chat.helpTransfersBody') },
+                { icon: 'calendar-clock', title: t('chat.helpMultiDateTitle'), body: t('chat.helpMultiDateBody') },
+                { icon: 'magnify', title: t('chat.helpQueriesTitle'), body: t('chat.helpQueriesBody') },
+                { icon: 'calculator-variant', title: t('chat.helpAmountsTitle'), body: t('chat.helpAmountsBody') },
+              ].map((sec) => (
+                <View
+                  key={sec.title}
+                  style={[
+                    styles.helpCard,
+                    { backgroundColor: colors.background, borderColor: colors.borderLight },
+                  ]}
+                >
+                  <View style={styles.helpCardHeader}>
+                    <MaterialCommunityIcons name={sec.icon as any} size={18} color={colors.primary} />
+                    <Text style={[Typography.bodySmall, { color: colors.text, fontWeight: '700' }]}>
+                      {sec.title}
+                    </Text>
+                  </View>
+                  <Text style={[styles.helpCode, { color: colors.textSecondary }]}>
+                    {sec.body}
+                  </Text>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  helpOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  helpBackdrop: {
+    flex: 1,
+  },
+  helpSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '78%',
+    paddingBottom: 20,
+    elevation: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+  },
+  helpHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+  },
+  helpBody: {
+    padding: 16,
+    gap: 10,
+  },
+  helpCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+  },
+  helpCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  helpCode: {
+    fontSize: 13,
+    lineHeight: 20,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
   listContent: {
     padding: 16,
     paddingBottom: 12,

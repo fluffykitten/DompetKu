@@ -31,6 +31,12 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 
 ## 📜 Changelog
 
+### v2.5.0
+- **Feature**: **Subcategories & Hybrid Budgets** (DB schema v5 `parent_id`, Backup v3) — 1-level subcategories under any category, expandable parent budget cards with explicit cap + allocated/unallocated splits or auto-sum rollups, hierarchical `CategoryPicker`, parent-level rollups in Statistics & PDF charts, and `Parent › Subcategory` labels in ledgers.
+- **Feature**: **Budget-Aware Chat & Help Guide** — supports `parent/sub`, `#tag`, and smart subcategory auto-matching, budget queries (`budget?`, `sisa tagihan?`), inline 80%/100% budget warnings on logged expenses, plus a `?` header button opening a read-only Chat Commands reference sheet.
+- **Feature**: **2×1 Quick Chat Pill Widget & Floating Popup** (`DompetKuQuickChatWidget` + `QuickChatActivity.kt` + Headless JS task) — log transactions directly from a floating translucent popup over your home screen without opening the main app.
+- **UX & Fixes**: Rearranged bottom navbar to **Dashboard | Transactions | Chat | Statistics | Budget** with Settings moved to a top-right gear icon on Dashboard and Categories beside Transfer; synced Balance Privacy across Dashboard Account Strip, Accounts, and Statistics; fixed `"Today"` text clipping and removed the duplicate Chat FAB on Transactions.
+
 ### v2.4.0
 - **Feature**: Sleek Modern Fintech **PDF Financial Report** (`expo-print`) with date range picker (This Month, Last Month, Last 3 Months, This Year, All Time), inline SVG donut chart, KPIs, Account Balances, Budget vs. Actual, and Transaction Ledger — accessible from **Settings** and **Statistics**.
 - **Performance (FPS)**: Instant 1-frame tab switching via `dbRevision` dirty-flag caching and attached tabs (`detachInactiveScreens={false}` + `freezeOnBlur`), Android GPU texture caching for SVG charts (`renderToHardwareTextureAndroid`), native Android stack transitions, and removed `adjustsFontSizeToFit` / per-row `overflow: 'hidden'` layout churn.

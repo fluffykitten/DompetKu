@@ -28,7 +28,7 @@ interface BackupData {
   };
 }
 
-const BACKUP_VERSION = 2;
+const BACKUP_VERSION = 3;
 
 /**
  * Export seluruh data database ke file JSON dan share
@@ -217,10 +217,16 @@ const performRestore = async (backup: BackupData): Promise<void> => {
       );
     }
 
-    for (const cat of backup.tables.categories) {
+    // Insert parent categories before subcategories to satisfy self-referencing FK
+    const sortedCategories = [...backup.tables.categories].sort((a, b) => {
+      const aChild = a.parent_id != null ? 1 : 0;
+      const bChild = b.parent_id != null ? 1 : 0;
+      return aChild - bChild;
+    });
+    for (const cat of sortedCategories) {
       await executeSql(
-        `INSERT INTO categories (id, name, icon, color, type, is_default) VALUES (?, ?, ?, ?, ?, ?)`,
-        [cat.id, cat.name, cat.icon, cat.color, cat.type, cat.is_default]
+        `INSERT INTO categories (id, name, icon, color, type, is_default, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [cat.id, cat.name, cat.icon, cat.color, cat.type, cat.is_default, cat.parent_id ?? null]
       );
     }
 

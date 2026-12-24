@@ -1,8 +1,8 @@
-import { executeSql, fetchOne, withTransaction } from './db';
+import { executeSql, fetchAll, fetchOne, withTransaction } from './db';
 import { bumpDbRevision } from './dbRevision';
 
 // DB versioning
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 export const initDb = async (): Promise<void> => {
   console.log('Initializing database...');
@@ -36,7 +36,8 @@ export const initDb = async (): Promise<void> => {
       icon TEXT NOT NULL,
       color TEXT NOT NULL,
       type TEXT NOT NULL,
-      is_default INTEGER DEFAULT 0
+      is_default INTEGER DEFAULT 0,
+      parent_id INTEGER REFERENCES categories (id)
     );
   `);
 
@@ -169,6 +170,22 @@ const runMigrations = async (): Promise<void> => {
       [DB_VERSION.toString()]
     );
   }
+
+  if (currentVersion < 5) {
+    const cols = await fetchAll<{ name: string }>(`PRAGMA table_info(categories)`);
+    const hasParentId = cols.some((c) => c.name === 'parent_id');
+    if (!hasParentId) {
+      await executeSql(
+        `ALTER TABLE categories ADD COLUMN parent_id INTEGER REFERENCES categories (id)`
+      );
+    }
+    await executeSql(
+      `INSERT OR REPLACE INTO settings (key, value) VALUES ('version', ?)`,
+      [DB_VERSION.toString()]
+    );
+  }
+
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_categories_parent_id ON categories(parent_id);`);
 
   // Ensure that balances in accounts perfectly mirror the sums of all related transactions
   await recalculateBalances();

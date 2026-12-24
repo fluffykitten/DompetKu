@@ -33,6 +33,7 @@ import {
   subscribeToRealtimeNotifications,
 } from '../services/notificationSyncService';
 import { hapticLight } from '../utils/haptics';
+import { MASKED_BALANCE, usePrivacyStore } from '../store/usePrivacyStore';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -44,6 +45,7 @@ export default function DashboardScreen() {
   const { width: screenWidth } = useWindowDimensions();
 
   const { accounts, refreshAccounts } = useAccounts();
+  const hideBalance = usePrivacyStore((s) => s.hideBalance);
   const { recentTransactions, refreshTransactions, getMonthlyTotal, deleteTransaction } = useTransactions();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -266,8 +268,8 @@ export default function DashboardScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <View style={{ flex: 1, paddingRight: 12, zIndex: 10 }}>
+        <View style={[styles.header, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
             <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.greeting, Typography.bodySmall, { color: colors.textSecondary }]}>
               {greeting} <Text style={{ color: colors.text, fontWeight: 'bold' }}>{profileName}</Text>
             </Text>
@@ -276,15 +278,29 @@ export default function DashboardScreen() {
             </Text>
           </View>
           <TouchableOpacity
-            style={{ position: 'absolute', right: -20, top: -35, zIndex: 20, elevation: 5 }}
-            onPress={() => setDevModalVisible(true)}
-            activeOpacity={0.8}
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 14,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.borderLight,
+              alignItems: 'center',
+              justifyContent: 'center',
+              elevation: 2,
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 1 },
+              shadowOpacity: 0.08,
+              shadowRadius: 3,
+            }}
+            onPress={() => {
+              hapticLight();
+              navigation.navigate('Settings');
+            }}
+            activeOpacity={0.75}
+            accessibilityLabel={t('navigation.settings')}
           >
-            <Image
-              source={require('../../assets/icon.png')}
-              style={{ width: 150, height: 150, borderRadius: 16 }}
-              resizeMode="contain"
-            />
+            <MaterialCommunityIcons name="cog-outline" size={24} color={colors.text} />
           </TouchableOpacity>
         </View>
 
@@ -338,15 +354,15 @@ export default function DashboardScreen() {
             style={[styles.transferBtn, { flex: 1, backgroundColor: colors.surface, borderColor: colors.primary + '40', borderWidth: 1 }]}
             onPress={() => {
               hapticLight();
-              navigation.navigate('Budget');
+              navigation.navigate('Categories');
             }}
             activeOpacity={0.7}
           >
             <View style={[styles.actionIconWrapper, { backgroundColor: colors.primary }]}>
-              <MaterialCommunityIcons name="bullseye-arrow" size={18} color="#fff" />
+              <MaterialCommunityIcons name="shape-outline" size={18} color="#fff" />
             </View>
             <Text numberOfLines={1} style={[styles.actionText, { color: colors.primary }]}>
-              {t('navigation.budgets')}
+              {t('navigation.categories')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -412,7 +428,7 @@ export default function DashboardScreen() {
               <View key={acc.id} style={[styles.accountBadge, { backgroundColor: acc.color + '15' }]}>
                 <Text style={[styles.accountBadgeName, { color: colors.text }]}>{acc.name}</Text>
                 <Text numberOfLines={1} style={[styles.accountBadgeBalance, { color: acc.color, fontWeight: 'bold' }]}>
-                  {formatCurrency(acc.balance)}
+                  {hideBalance ? MASKED_BALANCE : formatCurrency(acc.balance)}
                 </Text>
               </View>
             ))}
@@ -450,7 +466,7 @@ export default function DashboardScreen() {
               <Text style={[styles.sectionTitle, Typography.h4, { color: colors.text }]}>
                 {t('navigation.budgets')}
               </Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Budget')}>
+              <TouchableOpacity onPress={() => (navigation as any).navigate('BudgetTab')}>
                 <Text style={{ color: colors.primary, fontWeight: '500' }}>{t('dashboard.seeAll')}</Text>
               </TouchableOpacity>
             </View>
@@ -460,7 +476,7 @@ export default function DashboardScreen() {
                 <TouchableOpacity
                   key={budget.id}
                   style={{ marginBottom: 16 }}
-                  onPress={() => navigation.navigate('Budget')}
+                  onPress={() => (navigation as any).navigate('BudgetTab')}
                   activeOpacity={0.8}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8, justifyContent: 'space-between' }}>

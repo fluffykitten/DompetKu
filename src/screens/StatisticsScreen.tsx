@@ -19,6 +19,7 @@ import CategoryPicker from '../components/CategoryPicker';
 import { PdfExportModal } from '../components/PdfExportModal';
 import { useCategories } from '../hooks/useCategories';
 import { useTranslation } from 'react-i18next';
+import { MASKED_BALANCE, usePrivacyStore } from '../store/usePrivacyStore';
 
 function formatCompactYLabel(y: string): string {
   const val = Number(y);
@@ -35,6 +36,13 @@ export default function StatisticsScreen() {
   const { t, i18n } = useTranslation();
   const { formatCurrency } = useCurrency();
   const navigation = useNavigation();
+  const hideBalance = usePrivacyStore((s) => s.hideBalance);
+  const privacyHydrated = usePrivacyStore((s) => s.hydrated);
+  const hydratePrivacy = usePrivacyStore((s) => s.hydrate);
+
+  useEffect(() => {
+    if (!privacyHydrated) hydratePrivacy();
+  }, [privacyHydrated, hydratePrivacy]);
 
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
@@ -350,7 +358,9 @@ export default function StatisticsScreen() {
               </View>
               <View style={styles.accDetails}>
                 <Text style={[styles.accName, { color: colors.text }]}>{acc.account_name}</Text>
-                <Text style={[Typography.h5, { color: colors.text }]}>{formatCurrency(acc.balance)}</Text>
+                <Text style={[Typography.h5, { color: colors.text }]}>
+                  {hideBalance ? MASKED_BALANCE : formatCurrency(acc.balance)}
+                </Text>
               </View>
             </View>
           ))}

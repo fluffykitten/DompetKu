@@ -1,17 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTranslation } from 'react-i18next';
 import { hapticLight } from '../utils/haptics';
-import { refreshChatWidget, refreshMainWidget } from '../widgets/WidgetTaskHandler';
-
-const HIDE_BALANCE_KEY = '@dompetku_hide_balance';
-const MASKED_VALUE = '••••••';
+import { MASKED_BALANCE, usePrivacyStore } from '../store/usePrivacyStore';
 
 interface BalanceCardProps {
   totalBalance: number;
@@ -29,28 +25,18 @@ const BalanceCard = React.memo(function BalanceCard({
   const { t } = useTranslation();
   const { formatCurrency } = useCurrency();
   const { width } = useWindowDimensions();
-  const [hidden, setHidden] = useState(false);
+  const hidden = usePrivacyStore((s) => s.hideBalance);
+  const hydrated = usePrivacyStore((s) => s.hydrated);
+  const hydrate = usePrivacyStore((s) => s.hydrate);
+  const toggleHideBalance = usePrivacyStore((s) => s.toggleHideBalance);
 
   useEffect(() => {
-    AsyncStorage.getItem(HIDE_BALANCE_KEY)
-      .then((val) => {
-        if (val === 'true') setHidden(true);
-      })
-      .catch(() => {});
-  }, []);
+    if (!hydrated) hydrate();
+  }, [hydrated, hydrate]);
 
   const toggleHidden = () => {
     hapticLight();
-    setHidden((prev) => {
-      const next = !prev;
-      AsyncStorage.setItem(HIDE_BALANCE_KEY, next ? 'true' : 'false')
-        .then(() => {
-          refreshMainWidget();
-          refreshChatWidget();
-        })
-        .catch(() => {});
-      return next;
-    });
+    toggleHideBalance();
   };
 
   return (
@@ -85,7 +71,7 @@ const BalanceCard = React.memo(function BalanceCard({
             </TouchableOpacity>
           </View>
           {(() => {
-            const balanceText = hidden ? MASKED_VALUE : formatCurrency(totalBalance);
+            const balanceText = hidden ? MASKED_BALANCE : formatCurrency(totalBalance);
             const balanceFontSize =
               balanceText.length > 16 ? 24 : balanceText.length > 13 ? 28 : 32;
             return (
@@ -115,7 +101,7 @@ const BalanceCard = React.memo(function BalanceCard({
             </Text>
           </View>
           <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
-            {hidden ? MASKED_VALUE : formatCurrency(monthlyIncome)}
+            {hidden ? MASKED_BALANCE : formatCurrency(monthlyIncome)}
           </Text>
         </View>
 
@@ -127,7 +113,7 @@ const BalanceCard = React.memo(function BalanceCard({
             </Text>
           </View>
           <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
-            {hidden ? MASKED_VALUE : formatCurrency(monthlyExpense)}
+            {hidden ? MASKED_BALANCE : formatCurrency(monthlyExpense)}
           </Text>
         </View>
       </View>

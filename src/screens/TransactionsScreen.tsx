@@ -100,9 +100,11 @@ export default function TransactionsScreen() {
         SELECT
           t.*,
           c.name as category_name, c.icon as category_icon, c.color as category_color,
+          p.name as parent_category_name,
           a.name as account_name, a.icon as account_icon, a.color as account_color
         FROM transactions t
         JOIN categories c ON t.category_id = c.id
+        LEFT JOIN categories p ON c.parent_id = p.id
         JOIN accounts a ON t.account_id = a.id
         WHERE 1=1
       `;
@@ -351,18 +353,6 @@ export default function TransactionsScreen() {
         ListEmptyComponent={emptyComponent}
       />
 
-      {/* Quick Chat FAB */}
-      <TouchableOpacity
-        style={[styles.chatFab, { backgroundColor: colors.surface, borderColor: colors.primary }]}
-        onPress={() => {
-          hapticLight();
-          (navigation as any).navigate('ChatTab');
-        }}
-        activeOpacity={0.85}
-      >
-        <MaterialCommunityIcons name="chat-processing-outline" size={22} color={colors.primary} />
-      </TouchableOpacity>
-
       {/* Quick Add FAB */}
       <TouchableOpacity
         style={[styles.fab, { backgroundColor: colors.primary }]}
@@ -469,31 +459,20 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 13,
     fontWeight: '700',
+    flex: 1,
+    paddingRight: 8,
+    paddingEnd: 8,
+    includeFontPadding: false,
   },
   sectionTotal: {
     fontSize: 13,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+    flexShrink: 0,
   },
   itemWrapper: {
     marginBottom: 8,
     borderRadius: 12,
-  },
-  chatFab: {
-    position: 'absolute',
-    right: 24,
-    bottom: 88,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1.5,
-    justifyContent: 'center',
-    alignItems: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
   },
   fab: {
     position: 'absolute',

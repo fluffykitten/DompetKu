@@ -1,12 +1,14 @@
 import { registerRootComponent } from 'expo';
-import { Platform } from 'react-native';
+import { AppRegistry, Platform } from 'react-native';
 import { registerWidgetTaskHandler } from 'react-native-android-widget';
 
 import App from './App';
 import { widgetTaskHandler } from './src/widgets/WidgetTaskHandler';
+import { quickChatHeadlessTask } from './src/services/chatProcessorService';
 
 if (Platform.OS === 'android') {
   registerWidgetTaskHandler(widgetTaskHandler);
+  AppRegistry.registerHeadlessTask('DompetKuQuickChatTask', () => quickChatHeadlessTask);
 }
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

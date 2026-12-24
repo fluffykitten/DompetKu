@@ -51,7 +51,9 @@ const TransactionItem = React.memo(function TransactionItem({
       <View style={styles.detailsContainer}>
         <View style={styles.topRow}>
           <Text style={[styles.categoryName, Typography.body, { color: colors.text }]} numberOfLines={1}>
-            {transaction.category_name || t('common.noCategory')}
+            {transaction.parent_category_name
+              ? `${transaction.parent_category_name} › ${transaction.category_name}`
+              : (transaction.category_name || t('common.noCategory'))}
           </Text>
           <Text
             style={[
