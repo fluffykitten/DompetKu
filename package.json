@@ -1,6 +1,6 @@
 {
   "name": "dompetku",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -24,6 +24,7 @@
     "expo-linear-gradient": "~15.0.8",
     "expo-local-authentication": "~17.0.8",
     "expo-notifications": "~0.32.16",
+    "expo-print": "~15.0.8",
     "expo-sharing": "~14.0.8",
     "expo-splash-screen": "~31.0.13",
     "expo-sqlite": "~16.0.10",

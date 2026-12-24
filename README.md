@@ -20,6 +20,7 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 - 🌍 **Multi-Language Support**: Fully localized in English and Indonesian (Bahasa Indonesia).
 - 🔒 **Biometric Security**: Keep your financials private with Face ID / Fingerprint App Lock with a 1-minute grace period for seamless app switching.
 - 📊 **Advanced Excel Export**: Generate drop-dead gorgeous `.xlsx` files to your device containing your entire transaction history, balance sheets, and categorical pivot summaries in seconds.
+- 📄 **Modern PDF Financial Report**: Export sleek A4 PDF statements with a selectable date range (This Month, Last Month, Last 3 Months, This Year, All Time), purple gradient header, KPIs, inline SVG donut chart, Account Balances, Budget vs. Actual, and Transaction Ledger.
 - 🎯 **Visual Budgeting**: Set categorized monthly budgets and watch your progress visually via dynamic bars.
 - 📱 **Android Home Screen Widget**: Customizable OS-level widget showing balance, quick action buttons, and recent transactions—with dark mode and multi-language support.
 - 💾 **100% Offline & Private**: Data is secured strictly to your local storage. Cloud-free by design with full Backup & Restore JSON capabilities natively.
@@ -29,6 +30,11 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 - 🧙‍♂️ **First-Time Wizard**: Seamless onboarding flow providing default financial accounts (Cash, Bank) and basic categories you can configure at launch.
 
 ## 📜 Changelog
+
+### v2.4.0
+- **Feature**: Sleek Modern Fintech **PDF Financial Report** (`expo-print`) with date range picker (This Month, Last Month, Last 3 Months, This Year, All Time), inline SVG donut chart, KPIs, Account Balances, Budget vs. Actual, and Transaction Ledger — accessible from **Settings** and **Statistics**.
+- **Performance (FPS)**: Instant 1-frame tab switching via `dbRevision` dirty-flag caching and attached tabs (`detachInactiveScreens={false}` + `freezeOnBlur`), Android GPU texture caching for SVG charts (`renderToHardwareTextureAndroid`), native Android stack transitions, and removed `adjustsFontSizeToFit` / per-row `overflow: 'hidden'` layout churn.
+- **Fixes**: Fixed Backup/Restore FK crash (`merchant_category_rules`) and bumped Backup v2 to include merchant rules & chat history; fixed `budgetRepo.getByMonth` leaking `amount = 0` tombstones + added read-only category & Delete button in Budget edit; fixed 6-Month Trend chart dropping Expense + parallelized Statistics SQL queries + added Month Summary row; fixed Dashboard widget Balance Privacy, System Dark Mode, live transaction/settings refresh, and full-card tap; hardened `App.tsx` with Error Boundary, `SafeAreaProvider`, DB retry screen, and unmount guard.
 
 ### v2.3.0
 - **Feature**: **In-App GitHub Releases Auto-Updater** for Android (`plugins/withAppUpdater.js`, `AppUpdaterModule.kt`, `appUpdateService.ts`, `UpdateModal.tsx`) — checks GitHub Releases automatically every 24h and manually via **Settings → Check for Updates**, shows release notes and APK size, downloads in-app with live progress bar, prompts for Unknown Sources permission if needed, and launches Android's native installer via `FileProvider`.

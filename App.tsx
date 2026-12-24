@@ -1,12 +1,10 @@
+import React, { useCallback, useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
-import { useEffect, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableFreeze } from 'react-native-screens';
-
-// Freeze inactive tabs/screens so they never compete for JS/UI frames
-enableFreeze(true);
 
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { CurrencyProvider } from './src/context/CurrencyContext';
@@ -17,24 +15,71 @@ import { UpdateModal } from './src/components/UpdateModal';
 import { checkForUpdate, UpdateInfo } from './src/services/appUpdateService';
 import { loadSavedLanguage } from './src/i18n';
 
+// Freeze inactive tabs/screens so they never compete for JS/UI frames
+enableFreeze(true);
+
 // Keep the splash screen visible while we fetch resources
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+}
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): ErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('Unhandled app error:', error);
+  }
+
+  handleReset = () => {
+    this.setState({ hasError: false });
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View style={styles.fallbackContainer}>
+          <Text style={styles.fallbackTitle}>Something went wrong</Text>
+          <Text style={styles.fallbackSubtitle}>
+            An unexpected error occurred. Your saved data is safe.
+          </Text>
+          <TouchableOpacity style={styles.retryButton} onPress={this.handleReset}>
+            <Text style={styles.retryButtonText}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function MainApp() {
   const { colors, mode } = useTheme();
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const timer = setTimeout(() => {
       checkForUpdate({ force: false })
         .then((info) => {
-          if (info?.hasUpdate) {
+          if (!cancelled && info?.hasUpdate) {
             setUpdateInfo(info);
           }
         })
         .catch(() => {});
     }, 3000);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   return (
@@ -52,37 +97,56 @@ function MainApp() {
 
 export default function App() {
   const [appIsReady, setAppIsReady] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
+
+  const prepare = useCallback(async () => {
+    setInitError(null);
+    try {
+      await Promise.all([initDb(), loadSavedLanguage()]);
+      setAppIsReady(true);
+    } catch (e: any) {
+      console.warn('Database init error:', e);
+      setInitError(e?.message || 'Failed to initialize database.');
+    } finally {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
-    async function prepare() {
-      try {
-        // Pre-load database migrations and saved language
-        await Promise.all([initDb(), loadSavedLanguage()]);
-      } catch (e) {
-        console.warn('Database init error:', e);
-      } finally {
-        // Set ready AND hide splash screen directly - don't rely on onLayout
-        setAppIsReady(true);
-        SplashScreen.hideAsync().catch(() => {});
-      }
-    }
-
     prepare();
-  }, []);
+  }, [prepare]);
+
+  if (initError) {
+    return (
+      <SafeAreaProvider>
+        <View style={styles.fallbackContainer}>
+          <Text style={styles.fallbackTitle}>Failed to Start</Text>
+          <Text style={styles.fallbackSubtitle}>{initError}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={prepare}>
+            <Text style={styles.retryButtonText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaProvider>
+    );
+  }
 
   if (!appIsReady) {
     return null;
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider>
-        <CurrencyProvider>
-          <SecurityWrapper>
-            <MainApp />
-          </SecurityWrapper>
-        </CurrencyProvider>
-      </ThemeProvider>
+    <GestureHandlerRootView style={styles.container}>
+      <SafeAreaProvider>
+        <AppErrorBoundary>
+          <ThemeProvider>
+            <CurrencyProvider>
+              <SecurityWrapper>
+                <MainApp />
+              </SecurityWrapper>
+            </CurrencyProvider>
+          </ThemeProvider>
+        </AppErrorBoundary>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
@@ -90,5 +154,36 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  fallbackContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    backgroundColor: '#F8F9FE',
+  },
+  fallbackTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1A1A2E',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  fallbackSubtitle: {
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  retryButton: {
+    backgroundColor: '#6C63FF',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  retryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

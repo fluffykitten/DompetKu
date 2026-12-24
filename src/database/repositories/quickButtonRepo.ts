@@ -1,5 +1,6 @@
 import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { QuickButton } from '../../types';
+import { bumpDbRevision } from '../dbRevision';
 
 export const quickButtonRepo = {
   // Get all with category and account details
@@ -25,6 +26,7 @@ export const quickButtonRepo = {
       'INSERT INTO quick_buttons (name, amount, type, category_id, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [button.name, button.amount, button.type, button.category_id, button.icon, button.color, newSortOrder]
     );
+    bumpDbRevision();
     return result.lastInsertRowId;
   },
 
@@ -46,11 +48,13 @@ export const quickButtonRepo = {
       `UPDATE quick_buttons SET ${fields.join(', ')} WHERE id = ?`,
       values
     );
+    if (result.changes > 0) bumpDbRevision();
     return result.changes > 0;
   },
 
   delete: async (id: number): Promise<boolean> => {
     const result = await executeSql('DELETE FROM quick_buttons WHERE id = ?', [id]);
+    if (result.changes > 0) bumpDbRevision();
     return result.changes > 0;
   },
   

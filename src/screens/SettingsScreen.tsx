@@ -20,7 +20,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { SECURITY_STORAGE_KEY } from '../components/SecurityWrapper';
 import { UpdateModal } from '../components/UpdateModal';
+import { PdfExportModal } from '../components/PdfExportModal';
 import { checkForUpdate, UpdateInfo } from '../services/appUpdateService';
+import { refreshChatWidget, refreshMainWidget } from '../widgets/WidgetTaskHandler';
 import { LANGUAGE_KEY } from '../i18n';
 import Constants from 'expo-constants';
 
@@ -69,6 +71,7 @@ export default function SettingsScreen() {
   const [isRestoring, setIsRestoring] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [showPdfModal, setShowPdfModal] = useState(false);
 
   const handleCheckUpdate = async () => {
     if (checkingUpdate) return;
@@ -201,6 +204,8 @@ export default function SettingsScreen() {
       await i18n.changeLanguage(code);
       setLanguage(code);
       setShowLanguageModal(false);
+      refreshMainWidget();
+      refreshChatWidget();
     } catch (e: any) {
       Alert.alert(t('common.error'), e?.message || t('common.error'));
     }
@@ -437,7 +442,13 @@ export default function SettingsScreen() {
             rightElement: (
               <Switch 
                 value={isDarkMode} 
-                onValueChange={toggleTheme}
+                onValueChange={() => {
+                  toggleTheme();
+                  setTimeout(() => {
+                    refreshMainWidget();
+                    refreshChatWidget();
+                  }, 100);
+                }}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={isDarkMode ? colors.primary : '#f4f3f4'}
               />
@@ -524,6 +535,13 @@ export default function SettingsScreen() {
             onPress: isExporting ? undefined : handleExportData,
             rightElement: isExporting ? <ActivityIndicator size="small" color={colors.primary} /> : undefined,
           })}
+
+          {renderSettingItem({
+            icon: "file-pdf-box",
+            title: t('pdf.menuTitle'),
+            subtitle: t('pdf.menuSubtitle'),
+            onPress: () => setShowPdfModal(true),
+          })}
           
           {renderSettingItem({
             icon: "delete-empty",
@@ -561,6 +579,11 @@ export default function SettingsScreen() {
         visible={!!updateInfo}
         updateInfo={updateInfo}
         onClose={() => setUpdateInfo(null)}
+      />
+
+      <PdfExportModal
+        visible={showPdfModal}
+        onClose={() => setShowPdfModal(false)}
       />
 
       {/* ── Profile Edit Modal ── */}

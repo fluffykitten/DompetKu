@@ -93,8 +93,9 @@ const ChartCard = React.memo(function ChartCard({
                     <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: item.color, marginRight: 8 }} />
                     <Text style={{ color: item.legendFontColor || defaultConfig.labelColor(), fontSize: item.legendFontSize || 12 }}>{item.name}</Text>
                   </View>
-                  <Text style={{ color: item.legendFontColor || defaultConfig.labelColor(), fontWeight: '600', fontSize: item.legendFontSize || 12 }}>
+                  <Text style={{ color: item.legendFontColor || defaultConfig.labelColor(), fontWeight: '600', fontSize: item.legendFontSize || 12, fontVariant: ['tabular-nums'] }}>
                     {defaultConfig.formatYLabel ? defaultConfig.formatYLabel(item.population.toString()) : item.population}
+                    {typeof item.percentage === 'number' ? ` (${item.percentage.toFixed(0)}%)` : ''}
                   </Text>
                 </View>
               ))}
@@ -108,7 +109,8 @@ const ChartCard = React.memo(function ChartCard({
             width={width - 52}
             height={height}
             chartConfig={defaultConfig}
-            bezier
+            bezier={Array.isArray(data?.labels) && data.labels.length > 1}
+            fromZero
             style={styles.chart}
             formatYLabel={formatYLabel}
           />
@@ -125,7 +127,7 @@ const ChartCard = React.memo(function ChartCard({
       </Text>
       
       {hasData ? (
-        <View style={styles.chartContainer}>
+        <View style={styles.chartContainer} renderToHardwareTextureAndroid={true}>
           {renderChart()}
         </View>
       ) : (

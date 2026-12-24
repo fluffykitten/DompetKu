@@ -42,14 +42,6 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
         GROUP BY c.id
         ORDER BY total DESC
       `;
-      const catStats = await fetchAll<any>(expenseCatQuery, args);
-      if (requestId !== requestIdRef.current) return;
-
-      const totalExpense = catStats.reduce((sum, item) => sum + item.total, 0);
-      const statsWithPercent: CategoryStats[] = catStats.map((item) => ({
-        ...item,
-        percentage: totalExpense > 0 ? (item.total / totalExpense) * 100 : 0,
-      }));
 
       // 2. Last 6 Months Trend in a single grouped query
       const buckets: { month: number; year: number; key: string }[] = [];
@@ -87,19 +79,6 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
         WHERE t.date >= ? AND t.date < ? ${accountFilter} ${categoryFilter}
         GROUP BY substr(date, 1, 7)
       `;
-      const trendRows = await fetchAll<{ ym: string; income: number; expense: number }>(trendQuery, trendArgs);
-      if (requestId !== requestIdRef.current) return;
-
-      const trendMap = new Map(trendRows.map((r) => [r.ym, r]));
-      const trendData: MonthlyStats[] = buckets.map((b) => {
-        const row = trendMap.get(b.key);
-        return {
-          month: b.month,
-          year: b.year,
-          income: row?.income || 0,
-          expense: row?.expense || 0,
-        };
-      });
 
       // 3. Daily Expense Trend
       let dailyQuery = `
@@ -117,9 +96,6 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
         dailyArgs.push(categoryId);
       }
       dailyQuery += ` GROUP BY substr(date, 9, 2) ORDER BY day ASC`;
-
-      const dailyRes = await fetchAll<{ day: string; amount: number }>(dailyQuery, dailyArgs);
-      if (requestId !== requestIdRef.current) return;
 
       // 4. Account Balance Comparisons (with COALESCE and optional accountId filter)
       let categorySubFilter = '';
@@ -148,8 +124,31 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
         ${accountWhere}
         ORDER BY a.balance DESC
       `;
-      const accStats = await fetchAll<AccountStats>(accountQuery, accArgs);
+
+      const [catStats, trendRows, dailyRes, accStats] = await Promise.all([
+        fetchAll<any>(expenseCatQuery, args),
+        fetchAll<{ ym: string; income: number; expense: number }>(trendQuery, trendArgs),
+        fetchAll<{ day: string; amount: number }>(dailyQuery, dailyArgs),
+        fetchAll<AccountStats>(accountQuery, accArgs),
+      ]);
       if (requestId !== requestIdRef.current) return;
+
+      const totalExpense = catStats.reduce((sum, item) => sum + item.total, 0);
+      const statsWithPercent: CategoryStats[] = catStats.map((item) => ({
+        ...item,
+        percentage: totalExpense > 0 ? (item.total / totalExpense) * 100 : 0,
+      }));
+
+      const trendMap = new Map(trendRows.map((r) => [r.ym, r]));
+      const trendData: MonthlyStats[] = buckets.map((b) => {
+        const row = trendMap.get(b.key);
+        return {
+          month: b.month,
+          year: b.year,
+          income: row?.income || 0,
+          expense: row?.expense || 0,
+        };
+      });
 
       setExpenseByCategory(statsWithPercent);
       setMonthlyTrend(trendData);

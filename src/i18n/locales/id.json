@@ -360,5 +360,21 @@
     "checkError": "Gagal memeriksa pembaruan. Periksa koneksi internet Anda.",
     "downloadError": "Gagal mengunduh file APK pembaruan.",
     "noApkFound": "Tidak ada file APK pada rilis terbaru."
+  },
+  "pdf": {
+    "menuTitle": "Ekspor Laporan PDF",
+    "menuSubtitle": "Buat laporan keuangan PDF modern untuk dibagikan",
+    "modalTitle": "Ekspor Laporan PDF",
+    "modalSubtitle": "Pilih periode untuk laporan keuangan Anda",
+    "selectRange": "PERIODE LAPORAN",
+    "rangeThisMonth": "Bulan Ini",
+    "rangeLastMonth": "Bulan Lalu",
+    "rangeLast3Months": "3 Bulan Terakhir",
+    "rangeThisYear": "Tahun Ini",
+    "rangeAllTime": "Semua Waktu",
+    "generateBtn": "Buat & Bagikan PDF",
+    "generating": "Membuat PDF...",
+    "shareTitle": "Bagikan Laporan Keuangan",
+    "exportError": "Gagal membuat laporan PDF."
   }
 }

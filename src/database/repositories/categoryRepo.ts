@@ -1,5 +1,6 @@
 import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { Category, TransactionType } from '../../types';
+import { bumpDbRevision } from '../dbRevision';
 
 export const categoryRepo = {
   getAll: async (type?: TransactionType): Promise<Category[]> => {
@@ -21,6 +22,7 @@ export const categoryRepo = {
       'INSERT INTO categories (name, icon, color, type, is_default) VALUES (?, ?, ?, ?, 0)',
       [category.name, category.icon, category.color, category.type]
     );
+    bumpDbRevision();
     return result.lastInsertRowId;
   },
 
@@ -48,6 +50,7 @@ export const categoryRepo = {
       `UPDATE categories SET ${fields.join(', ')} WHERE id = ? AND is_default = 0`,
       values
     );
+    if (result.changes > 0) bumpDbRevision();
     return result.changes > 0;
   },
 
@@ -84,6 +87,7 @@ export const categoryRepo = {
       );
 
       const result = await executeSql('DELETE FROM categories WHERE id = ? AND is_default = 0', [id]);
+      if (result.changes > 0) bumpDbRevision();
       return result.changes > 0;
     });
   }

@@ -8,7 +8,7 @@ import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTranslation } from 'react-i18next';
 import { hapticLight } from '../utils/haptics';
-import { refreshChatWidget } from '../widgets/WidgetTaskHandler';
+import { refreshChatWidget, refreshMainWidget } from '../widgets/WidgetTaskHandler';
 
 const HIDE_BALANCE_KEY = '@dompetku_hide_balance';
 const MASKED_VALUE = '••••••';
@@ -44,7 +44,10 @@ const BalanceCard = React.memo(function BalanceCard({
     setHidden((prev) => {
       const next = !prev;
       AsyncStorage.setItem(HIDE_BALANCE_KEY, next ? 'true' : 'false')
-        .then(() => refreshChatWidget())
+        .then(() => {
+          refreshMainWidget();
+          refreshChatWidget();
+        })
         .catch(() => {});
       return next;
     });
@@ -81,9 +84,20 @@ const BalanceCard = React.memo(function BalanceCard({
               />
             </TouchableOpacity>
           </View>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.balance, Typography.amount, { color: '#ffffff' }]}>
-            {hidden ? MASKED_VALUE : formatCurrency(totalBalance)}
-          </Text>
+          {(() => {
+            const balanceText = hidden ? MASKED_VALUE : formatCurrency(totalBalance);
+            const balanceFontSize =
+              balanceText.length > 16 ? 24 : balanceText.length > 13 ? 28 : 32;
+            return (
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={[styles.balance, Typography.amount, { color: '#ffffff', fontSize: balanceFontSize }]}
+              >
+                {balanceText}
+              </Text>
+            );
+          })()}
         </View>
         <View style={styles.iconContainer}>
           <MaterialCommunityIcons name="wallet" size={24} color={colors.primary} />

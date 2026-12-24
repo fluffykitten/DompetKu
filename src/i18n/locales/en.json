@@ -360,5 +360,21 @@
     "checkError": "Could not check for updates. Please check your internet connection.",
     "downloadError": "Failed to download the update APK.",
     "noApkFound": "No APK file was found in the latest release."
+  },
+  "pdf": {
+    "menuTitle": "Export PDF Report",
+    "menuSubtitle": "Generate a modern, shareable PDF statement",
+    "modalTitle": "Export PDF Report",
+    "modalSubtitle": "Choose a period for your financial statement",
+    "selectRange": "REPORT PERIOD",
+    "rangeThisMonth": "This Month",
+    "rangeLastMonth": "Last Month",
+    "rangeLast3Months": "Last 3 Months",
+    "rangeThisYear": "This Year",
+    "rangeAllTime": "All Time",
+    "generateBtn": "Generate & Share PDF",
+    "generating": "Generating PDF...",
+    "shareTitle": "Share Financial Report",
+    "exportError": "Failed to generate the PDF report."
   }
 }

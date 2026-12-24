@@ -25,14 +25,23 @@ const BudgetProgressBar = React.memo(function BudgetProgressBar({
   const { t } = useTranslation();
   
   const percentage = total > 0 ? (spent / total) * 100 : 0;
-  const isOverBudget = spent > total;
+  const isOverBudget = total > 0 && spent > total;
+  const isWarning = !isOverBudget && percentage >= 80;
+  const remaining = total - spent;
   
   // Cap percentage at 100 for visual bar
   const visualPercentage = Math.min(percentage, 100);
   
   const barColor = isOverBudget 
     ? colors.danger 
+    : isWarning
+    ? colors.warning
     : (color || colors.primary);
+  const pctColor = isOverBudget
+    ? colors.danger
+    : isWarning
+    ? colors.warning
+    : colors.textSecondary;
 
   return (
     <View style={styles.container}>
@@ -40,7 +49,7 @@ const BudgetProgressBar = React.memo(function BudgetProgressBar({
         <Text style={[styles.label, Typography.label, { color: colors.text }]}>
           {label}
         </Text>
-        <Text style={[styles.percentage, { color: isOverBudget ? colors.danger : colors.textSecondary }]}>
+        <Text style={[styles.percentage, { color: pctColor }]}>
           {percentage.toFixed(0)}%
         </Text>
       </View>
@@ -62,8 +71,12 @@ const BudgetProgressBar = React.memo(function BudgetProgressBar({
           <Text style={[styles.detailsText, { color: colors.textSecondary }]}>
             {t('common.spent')}: {formatCurrency(spent)}
           </Text>
-          <Text style={[styles.detailsText, { color: colors.textSecondary }]}>
-            {t('common.total')}: {formatCurrency(total)}
+          <Text style={[styles.detailsText, { color: isOverBudget ? colors.danger : colors.textSecondary }]}>
+            {total > 0
+              ? (isOverBudget
+                  ? `-${formatCurrency(Math.abs(remaining))}`
+                  : `${t('common.total')}: ${formatCurrency(total)}`)
+              : `${t('common.total')}: ${formatCurrency(total)}`}
           </Text>
         </View>
       )}
@@ -89,6 +102,7 @@ const styles = StyleSheet.create({
   percentage: {
     fontSize: 12,
     fontWeight: 'bold',
+    fontVariant: ['tabular-nums'],
   },
   barContainer: {
     height: 8,
@@ -106,5 +120,6 @@ const styles = StyleSheet.create({
   },
   detailsText: {
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
 });

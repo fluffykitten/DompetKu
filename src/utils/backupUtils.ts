@@ -5,6 +5,8 @@ import { Alert } from 'react-native';
 import i18n from '../i18n';
 
 import { fetchAll, executeSql, withTransaction } from '../database/db';
+import { bumpDbRevision } from '../database/dbRevision';
+import { refreshChatWidget, refreshMainWidget } from '../widgets/WidgetTaskHandler';
 
 // ============================================================
 // Backup & Restore Utilities
@@ -21,10 +23,12 @@ interface BackupData {
     budgets: any[];
     quick_buttons: any[];
     settings: any[];
+    merchant_category_rules?: any[];
+    chat_messages?: any[];
   };
 }
 
-const BACKUP_VERSION = 1;
+const BACKUP_VERSION = 2;
 
 /**
  * Export seluruh data database ke file JSON dan share
@@ -32,12 +36,25 @@ const BACKUP_VERSION = 1;
 export const backupData = async (): Promise<boolean> => {
   try {
     // Query semua data dari setiap tabel
-    const accounts = await fetchAll('SELECT * FROM accounts');
-    const categories = await fetchAll('SELECT * FROM categories');
-    const transactions = await fetchAll('SELECT * FROM transactions');
-    const budgets = await fetchAll('SELECT * FROM budgets');
-    const quickButtons = await fetchAll('SELECT * FROM quick_buttons');
-    const settings = await fetchAll('SELECT * FROM settings');
+    const [
+      accounts,
+      categories,
+      transactions,
+      budgets,
+      quickButtons,
+      settings,
+      merchantRules,
+      chatMessages,
+    ] = await Promise.all([
+      fetchAll('SELECT * FROM accounts'),
+      fetchAll('SELECT * FROM categories'),
+      fetchAll('SELECT * FROM transactions'),
+      fetchAll('SELECT * FROM budgets'),
+      fetchAll('SELECT * FROM quick_buttons'),
+      fetchAll('SELECT * FROM settings'),
+      fetchAll('SELECT * FROM merchant_category_rules'),
+      fetchAll('SELECT * FROM chat_messages'),
+    ]);
 
     const backup: BackupData = {
       version: BACKUP_VERSION,
@@ -50,6 +67,8 @@ export const backupData = async (): Promise<boolean> => {
         budgets,
         quick_buttons: quickButtons,
         settings,
+        merchant_category_rules: merchantRules,
+        chat_messages: chatMessages,
       },
     };
 
@@ -85,9 +104,9 @@ export const backupData = async (): Promise<boolean> => {
  */
 export const restoreData = async (): Promise<boolean> => {
   try {
-    // Buka file picker
+    // Buka file picker (include fallback MIME types so Android managers don't grey out .json)
     const result = await DocumentPicker.getDocumentAsync({
-      type: 'application/json',
+      type: ['application/json', 'text/plain', '*/*'],
       copyToCacheDirectory: true,
     });
 
@@ -177,6 +196,8 @@ export const restoreData = async (): Promise<boolean> => {
 const performRestore = async (backup: BackupData): Promise<void> => {
   await withTransaction(async () => {
     // 1. Delete existing data in FK-safe order
+    await executeSql('DELETE FROM chat_messages');
+    await executeSql('DELETE FROM merchant_category_rules');
     await executeSql('DELETE FROM pending_transactions');
     await executeSql('DELETE FROM quick_buttons');
     await executeSql('DELETE FROM budgets');
@@ -186,7 +207,7 @@ const performRestore = async (backup: BackupData): Promise<void> => {
     await executeSql('DELETE FROM settings');
 
     // Reset auto-increment counters
-    await executeSql("DELETE FROM sqlite_sequence WHERE name IN ('accounts','categories','transactions','budgets','quick_buttons','pending_transactions')");
+    await executeSql("DELETE FROM sqlite_sequence WHERE name IN ('accounts','categories','transactions','budgets','quick_buttons','pending_transactions','chat_messages')");
 
     // 2. Insert data from backup
     for (const acc of backup.tables.accounts) {
@@ -228,6 +249,24 @@ const performRestore = async (backup: BackupData): Promise<void> => {
       }
     }
 
+    if (Array.isArray(backup.tables.merchant_category_rules)) {
+      for (const rule of backup.tables.merchant_category_rules) {
+        await executeSql(
+          `INSERT OR REPLACE INTO merchant_category_rules (merchant_key, category_id, type, updated_at) VALUES (?, ?, ?, ?)`,
+          [rule.merchant_key, rule.category_id, rule.type, rule.updated_at]
+        );
+      }
+    }
+
+    if (Array.isArray(backup.tables.chat_messages)) {
+      for (const msg of backup.tables.chat_messages) {
+        await executeSql(
+          `INSERT INTO chat_messages (id, sender, text, tx_ids_json, is_undone, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+          [msg.id, msg.sender, msg.text, msg.tx_ids_json, msg.is_undone ?? 0, msg.created_at]
+        );
+      }
+    }
+
     if (Array.isArray(backup.tables.settings)) {
       for (const s of backup.tables.settings) {
         await executeSql(
@@ -237,4 +276,8 @@ const performRestore = async (backup: BackupData): Promise<void> => {
       }
     }
   });
+
+  bumpDbRevision();
+  refreshMainWidget();
+  refreshChatWidget();
 };

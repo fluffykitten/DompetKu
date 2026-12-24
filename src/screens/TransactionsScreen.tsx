@@ -10,6 +10,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
 import { fetchAll } from '../database/db';
+import { getDbRevision } from '../database/dbRevision';
 import { Transaction, TransactionType } from '../types';
 import { transactionRepo } from '../database/repositories/transactionRepo';
 import { formatDate } from '../utils/dateUtils';
@@ -50,6 +51,7 @@ export default function TransactionsScreen() {
 
   const requestIdRef = useRef(0);
   const isFirstFocusRef = useRef(true);
+  const lastRevRef = useRef(-1);
 
   // Debounce search input
   useEffect(() => {
@@ -89,10 +91,10 @@ export default function TransactionsScreen() {
     setFilterCategory(categoryId);
   };
 
-  const loadTransactions = useCallback(async () => {
+  const loadTransactions = useCallback(async (silent = false) => {
     const requestId = ++requestIdRef.current;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
 
       let query = `
         SELECT
@@ -135,6 +137,7 @@ export default function TransactionsScreen() {
 
       const data = await fetchAll<Transaction>(query, args);
       if (requestId !== requestIdRef.current) return;
+      lastRevRef.current = getDbRevision();
       setTransactions(data);
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
@@ -153,8 +156,11 @@ export default function TransactionsScreen() {
         loadTransactions();
         return;
       }
+      if (getDbRevision() === lastRevRef.current) {
+        return;
+      }
       const task = InteractionManager.runAfterInteractions(() => {
-        loadTransactions();
+        loadTransactions(true);
       });
       return () => task.cancel();
     }, [loadTransactions])
@@ -472,7 +478,6 @@ const styles = StyleSheet.create({
   itemWrapper: {
     marginBottom: 8,
     borderRadius: 12,
-    overflow: 'hidden',
   },
   chatFab: {
     position: 'absolute',

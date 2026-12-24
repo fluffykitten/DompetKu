@@ -15,6 +15,7 @@ import { RootStackParamList } from '../navigation/AppNavigator';
 import { useTransactions } from '../hooks/useTransactions';
 import { useAccounts } from '../hooks/useAccounts';
 import { fetchAll } from '../database/db';
+import { getDbRevision } from '../database/dbRevision';
 import { QuickButton, Transaction } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -56,6 +57,7 @@ export default function DashboardScreen() {
   const [devModalVisible, setDevModalVisible] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const isFirstFocusRef = useRef(true);
+  const lastRevRef = useRef(-1);
 
   const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
 
@@ -115,16 +117,22 @@ export default function DashboardScreen() {
     }
   }, [t]);
 
-  // Refresh whenever the screen gains focus (defer behind tab animation after initial mount)
+  // Refresh whenever the screen gains focus (skip DB queries when nothing mutated)
   useFocusEffect(
     useCallback(() => {
       if (isFirstFocusRef.current) {
         isFirstFocusRef.current = false;
+        lastRevRef.current = getDbRevision();
         const { m, y } = syncDateRollover();
         loadProfile();
         loadData(m, y);
         return;
       }
+      const currentRev = getDbRevision();
+      if (currentRev === lastRevRef.current) {
+        return;
+      }
+      lastRevRef.current = currentRev;
       const task = InteractionManager.runAfterInteractions(() => {
         const { m, y } = syncDateRollover();
         loadProfile();

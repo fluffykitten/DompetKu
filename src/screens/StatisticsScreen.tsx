@@ -1,20 +1,22 @@
-import React, { useState, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   RefreshControl, InteractionManager
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useStatistics } from '../hooks/useStatistics';
+import { getDbRevision } from '../database/dbRevision';
 import { useAccounts } from '../hooks/useAccounts';
 import { useCurrency } from '../context/CurrencyContext';
 
 import ChartCard from '../components/ChartCard';
 import AccountPicker from '../components/AccountPicker';
 import CategoryPicker from '../components/CategoryPicker';
+import { PdfExportModal } from '../components/PdfExportModal';
 import { useCategories } from '../hooks/useCategories';
 import { useTranslation } from 'react-i18next';
 
@@ -32,12 +34,29 @@ export default function StatisticsScreen() {
   const { colors } = useTheme();
   const { t, i18n } = useTranslation();
   const { formatCurrency } = useCurrency();
+  const navigation = useNavigation();
 
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const [showPdfModal, setShowPdfModal] = useState(false);
   const isFirstFocusRef = useRef(true);
+  const lastRevRef = useRef(-1);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <TouchableOpacity
+          onPress={() => setShowPdfModal(true)}
+          style={{ paddingHorizontal: 14, paddingVertical: 6 }}
+          accessibilityLabel={t('pdf.menuTitle')}
+        >
+          <MaterialCommunityIcons name="file-pdf-box" size={26} color={colors.primary} />
+        </TouchableOpacity>
+      ),
+    });
+  }, [navigation, colors.primary, t]);
 
   const { accounts, refreshAccounts } = useAccounts();
   const { categories, refreshCategories } = useCategories();
@@ -55,8 +74,14 @@ export default function StatisticsScreen() {
     useCallback(() => {
       if (isFirstFocusRef.current) {
         isFirstFocusRef.current = false;
+        lastRevRef.current = getDbRevision();
         return;
       }
+      const currentRev = getDbRevision();
+      if (currentRev === lastRevRef.current) {
+        return;
+      }
+      lastRevRef.current = currentRev;
       const task = InteractionManager.runAfterInteractions(() => {
         refreshStats();
         refreshAccounts();
@@ -92,10 +117,12 @@ export default function StatisticsScreen() {
   const pieChartData = useMemo(() => {
     const topFive = expenseByCategory.slice(0, 5);
     const restTotal = expenseByCategory.slice(5).reduce((sum, c) => sum + c.total, 0);
+    const restPct = expenseByCategory.slice(5).reduce((sum, c) => sum + c.percentage, 0);
     return [
       ...topFive.map((cat) => ({
         name: cat.category_name,
         population: cat.total,
+        percentage: cat.percentage,
         color: cat.category_color || colors.primary,
         legendFontColor: colors.textSecondary,
         legendFontSize: 12,
@@ -104,6 +131,7 @@ export default function StatisticsScreen() {
         ? [{
             name: t('statistics.other'),
             population: restTotal,
+            percentage: restPct,
             color: colors.textLight,
             legendFontColor: colors.textSecondary,
             legendFontSize: 12,
@@ -113,7 +141,8 @@ export default function StatisticsScreen() {
   }, [expenseByCategory, colors.primary, colors.textSecondary, colors.textLight, t]);
 
   // monthlyTrend is already ordered oldest -> newest in useStatistics
-  const barChartData = useMemo(
+  // Use dual-series LineChart so both Income and Expense render with legend
+  const monthlyTrendChartData = useMemo(
     () =>
       monthlyTrend.length > 0
         ? {
@@ -123,18 +152,27 @@ export default function StatisticsScreen() {
             datasets: [
               {
                 data: monthlyTrend.map((m) => m.income),
-                color: () => colors.incomeLight,
+                color: () => colors.income,
+                strokeWidth: 2,
               },
               {
                 data: monthlyTrend.map((m) => m.expense),
-                color: () => colors.expenseLight,
+                color: () => colors.expense,
+                strokeWidth: 2,
               },
             ],
             legend: [t('statistics.incomeLegend'), t('statistics.expenseLegend')],
           }
         : null,
-    [monthlyTrend, locale, colors.incomeLight, colors.expenseLight, t]
+    [monthlyTrend, locale, colors.income, colors.expense, t]
   );
+
+  const currentMonthSummary = useMemo(() => {
+    const match = monthlyTrend.find((m) => m.month === currentMonth && m.year === currentYear);
+    const income = match?.income || 0;
+    const expense = match?.expense || 0;
+    return { income, expense, net: income - expense };
+  }, [monthlyTrend, currentMonth, currentYear]);
 
   // Keep labels aligned 1:1 with data points (blank out intermediate labels when dense)
   const lineChartData = useMemo(() => {
@@ -168,10 +206,13 @@ export default function StatisticsScreen() {
     [categories, colors.primary, t]
   );
 
-  const barChartConfig = useMemo(
+  const trendChartConfig = useMemo(
     () => ({
       color: () => colors.textSecondary,
-      barPercentage: 0.5,
+      propsForDots: {
+        r: '3',
+        strokeWidth: '1.5',
+      },
     }),
     [colors.textSecondary]
   );
@@ -225,6 +266,50 @@ export default function StatisticsScreen() {
           />
         </View>
 
+        {/* Month Summary */}
+        <View style={styles.summaryRow}>
+          <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
+            <Text style={[Typography.caption, { color: colors.textSecondary }]}>
+              {t('common.income')}
+            </Text>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.summaryValue, { color: colors.income }]}
+            >
+              {formatCurrency(currentMonthSummary.income)}
+            </Text>
+          </View>
+          <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
+            <Text style={[Typography.caption, { color: colors.textSecondary }]}>
+              {t('common.expense')}
+            </Text>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.summaryValue, { color: colors.expense }]}
+            >
+              {formatCurrency(currentMonthSummary.expense)}
+            </Text>
+          </View>
+          <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
+            <Text style={[Typography.caption, { color: colors.textSecondary }]}>
+              Net
+            </Text>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[
+                styles.summaryValue,
+                { color: currentMonthSummary.net >= 0 ? colors.income : colors.expense },
+              ]}
+            >
+              {currentMonthSummary.net >= 0 ? '+' : '-'}
+              {formatCurrency(Math.abs(currentMonthSummary.net))}
+            </Text>
+          </View>
+        </View>
+
         {/* Charts Section */}
         {expenseByCategory.length > 0 ? (
           <ChartCard
@@ -249,9 +334,9 @@ export default function StatisticsScreen() {
 
         <ChartCard
           title={t('statistics.monthlyTrend')}
-          type="bar"
-          data={barChartData}
-          chartConfig={barChartConfig}
+          type="line"
+          data={monthlyTrendChartData}
+          chartConfig={trendChartConfig}
           formatYLabel={formatCompactYLabel}
         />
 
@@ -273,6 +358,11 @@ export default function StatisticsScreen() {
 
         <View style={{ height: 40 }} />
       </View>
+
+      <PdfExportModal
+        visible={showPdfModal}
+        onClose={() => setShowPdfModal(false)}
+      />
     </ScrollView>
   );
 }
@@ -301,6 +391,27 @@ const styles = StyleSheet.create({
   },
   accountFilterWrapper: {
     marginBottom: 8,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  summaryCard: {
+    flex: 1,
+    borderRadius: 12,
+    padding: 12,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+  },
+  summaryValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 4,
+    fontVariant: ['tabular-nums'],
   },
   emptyCard: {
     borderRadius: 16,

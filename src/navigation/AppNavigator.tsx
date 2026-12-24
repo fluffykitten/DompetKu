@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { Platform } from 'react-native';
 import {
   NavigationContainer,
   LinkingOptions,
@@ -63,7 +64,7 @@ function TabNavigator() {
 
   return (
     <Tab.Navigator
-      detachInactiveScreens={true}
+      detachInactiveScreens={false}
       screenOptions={({ route }) => ({
         freezeOnBlur: true,
         tabBarIcon: ({ focused, color, size }) => {
@@ -260,7 +261,7 @@ export default function AppNavigator() {
         initialRouteName={initialRoute}
         screenOptions={{
           freezeOnBlur: true,
-          animation: 'ios_from_right',
+          animation: Platform.OS === 'android' ? 'slide_from_right' : 'ios_from_right',
           headerStyle: {
             backgroundColor: colors.surface,
           },

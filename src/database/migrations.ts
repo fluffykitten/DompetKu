@@ -1,4 +1,5 @@
 import { executeSql, fetchOne, withTransaction } from './db';
+import { bumpDbRevision } from './dbRevision';
 
 // DB versioning
 const DB_VERSION = 4;
@@ -357,6 +358,7 @@ export const resetAllData = async (): Promise<void> => {
     // Re-seed fresh data
     await seedInitialData();
   });
+  bumpDbRevision();
   console.log('App data has been reset.');
 };
 

@@ -1,5 +1,6 @@
 import { executeSql, fetchAll, fetchOne } from '../db';
 import { Budget } from '../../types';
+import { bumpDbRevision } from '../dbRevision';
 
 export const budgetRepo = {
   // Get all budgets for a specific month with actual spent amounts
@@ -30,7 +31,8 @@ export const budgetRepo = {
       ORDER BY spent DESC, b.amount DESC
     `;
     
-    return await fetchAll<Budget>(query, [`${datePrefix}%`, targetVal]);
+    const rows = await fetchAll<Budget>(query, [`${datePrefix}%`, targetVal]);
+    return rows.filter((b) => b.amount > 0);
   },
 
   getById: async (id: number): Promise<Budget | null> => {
@@ -45,11 +47,13 @@ export const budgetRepo = {
        DO UPDATE SET amount = excluded.amount`,
       [budget.category_id, budget.amount, budget.month, budget.year]
     );
+    if (result.changes > 0) bumpDbRevision();
     return result.changes > 0;
   },
 
   delete: async (id: number): Promise<boolean> => {
     const result = await executeSql('DELETE FROM budgets WHERE id = ?', [id]);
+    if (result.changes > 0) bumpDbRevision();
     return result.changes > 0;
   }
 };

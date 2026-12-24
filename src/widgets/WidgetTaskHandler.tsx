@@ -84,24 +84,26 @@ async function loadLanguage(): Promise<string> {
   return 'id';
 }
 
-async function loadIsDarkMode(): Promise<boolean> {
+async function loadThemeMode(): Promise<'system' | 'light' | 'dark'> {
   try {
     const mode = await AsyncStorage.getItem(THEME_KEY);
-    return mode === 'dark';
+    if (mode === 'light' || mode === 'dark') return mode;
   } catch (e) {}
-  return false;
+  return 'system';
 }
 
 export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentation> {
   try {
     await initDb();
 
-    const [recentTx, accounts, currencySetting, lang, isDarkMode] = await Promise.all([
+    const [recentTx, accounts, currencySetting, lang, themeMode, hideVal, prefsStr] = await Promise.all([
       transactionRepo.getRecent(3),
       accountRepo.getAll(),
       loadCurrencySetting(),
       loadLanguage(),
-      loadIsDarkMode(),
+      loadThemeMode(),
+      AsyncStorage.getItem(HIDE_BALANCE_KEY),
+      AsyncStorage.getItem(WIDGET_PREFS_KEY),
     ]);
 
     let total = 0;
@@ -109,9 +111,12 @@ export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentat
       total += acc.balance || 0;
     });
 
-    const formattedBalance = formatCurrencyWithSetting(total, currencySetting);
+    const isHidden = hideVal === 'true';
+    const formattedBalance = isHidden
+      ? '••••••'
+      : formatCurrencyWithSetting(total, currencySetting);
     const formattedAmounts = (recentTx || []).map((tx) =>
-      formatCurrencyWithSetting(tx.amount, currencySetting)
+      isHidden ? '••••' : formatCurrencyWithSetting(tx.amount, currencySetting)
     );
 
     let prefs = {
@@ -119,7 +124,6 @@ export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentat
       showRecentTransactions: true,
       showTotalBalance: true,
     };
-    const prefsStr = await AsyncStorage.getItem(WIDGET_PREFS_KEY);
     if (prefsStr) {
       try {
         const parsed = JSON.parse(prefsStr);
@@ -129,6 +133,35 @@ export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentat
 
     const labels = WIDGET_LABELS[lang] || WIDGET_LABELS.id;
 
+    if (themeMode === 'system') {
+      return {
+        light: (
+          <DompetKuWidget
+            transactions={recentTx || []}
+            formattedBalance={formattedBalance}
+            formattedAmounts={formattedAmounts}
+            showQuickActions={prefs.showQuickActions}
+            showRecentTransactions={prefs.showRecentTransactions}
+            showTotalBalance={prefs.showTotalBalance}
+            isDarkMode={false}
+            labels={labels}
+          />
+        ),
+        dark: (
+          <DompetKuWidget
+            transactions={recentTx || []}
+            formattedBalance={formattedBalance}
+            formattedAmounts={formattedAmounts}
+            showQuickActions={prefs.showQuickActions}
+            showRecentTransactions={prefs.showRecentTransactions}
+            showTotalBalance={prefs.showTotalBalance}
+            isDarkMode={true}
+            labels={labels}
+          />
+        ),
+      };
+    }
+
     return (
       <DompetKuWidget
         transactions={recentTx || []}
@@ -137,7 +170,7 @@ export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentat
         showQuickActions={prefs.showQuickActions}
         showRecentTransactions={prefs.showRecentTransactions}
         showTotalBalance={prefs.showTotalBalance}
-        isDarkMode={isDarkMode}
+        isDarkMode={themeMode === 'dark'}
         labels={labels}
       />
     );

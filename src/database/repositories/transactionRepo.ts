@@ -1,6 +1,17 @@
 import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { Transaction, TransactionType } from '../../types';
 import { accountRepo } from './accountRepo';
+import { bumpDbRevision } from '../dbRevision';
+
+// Lazy require to avoid circular dependency with WidgetTaskHandler
+const notifyMainWidget = () => {
+  try {
+    const { refreshMainWidget } = require('../../widgets/WidgetTaskHandler');
+    refreshMainWidget();
+  } catch {
+    // Ignore outside native widget environments
+  }
+};
 
 export const transactionRepo = {
   // Get all with joins for displaying in list
@@ -46,7 +57,7 @@ export const transactionRepo = {
   create: async (transaction: Omit<Transaction, 'id' | 'created_at'>): Promise<number> => {
     const now = new Date().toISOString();
 
-    return await withTransaction(async () => {
+    const insertId = await withTransaction(async () => {
       // 1. Insert the record
       const result = await executeSql(
         'INSERT INTO transactions (type, amount, category_id, account_id, date, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -61,18 +72,22 @@ export const transactionRepo = {
         ]
       );
 
-      const insertId = result.lastInsertRowId;
+      const newId = result.lastInsertRowId;
 
       // 2. Update the account balance
       const amountChange = transaction.type === 'income' ? transaction.amount : -transaction.amount;
       await accountRepo.updateBalance(transaction.account_id, amountChange);
 
-      return insertId;
+      return newId;
     });
+
+    bumpDbRevision();
+    notifyMainWidget();
+    return insertId;
   },
 
   delete: async (id: number): Promise<boolean> => {
-    return await withTransaction(async () => {
+    const deleted = await withTransaction(async () => {
       const tx = await transactionRepo.getById(id);
       if (!tx) return false;
 
@@ -84,10 +99,16 @@ export const transactionRepo = {
       const result = await executeSql('DELETE FROM transactions WHERE id = ?', [id]);
       return result.changes > 0;
     });
+
+    if (deleted) {
+      bumpDbRevision();
+      notifyMainWidget();
+    }
+    return deleted;
   },
 
   update: async (id: number, data: Partial<Omit<Transaction, 'id' | 'created_at'>>): Promise<boolean> => {
-    return await withTransaction(async () => {
+    const ok = await withTransaction(async () => {
       const existing = await transactionRepo.getById(id);
       if (!existing) return false;
 
@@ -118,6 +139,12 @@ export const transactionRepo = {
 
       return result.changes > 0;
     });
+
+    if (ok) {
+      bumpDbRevision();
+      notifyMainWidget();
+    }
+    return ok;
   },
 
   // Get total by type for a specific month and year, optionally bounded by account

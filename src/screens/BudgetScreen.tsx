@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert,
   Modal, TextInput, KeyboardAvoidingView, Platform, RefreshControl
@@ -47,10 +47,15 @@ export default function BudgetScreen() {
   const [amountInput, setAmountInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCalculator, setShowCalculator] = useState(false);
+  const isFirstFocusRef = useRef(true);
   
-  // Refresh on focus
+  // Refresh on focus (skip initial mount since useBudgets already fetches)
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
+      if (isFirstFocusRef.current) {
+        isFirstFocusRef.current = false;
+        return;
+      }
       refreshBudgets();
     });
     return unsubscribe;
@@ -116,12 +121,14 @@ export default function BudgetScreen() {
 
   const handleSaveBudget = async () => {
     if (!selectedCategoryId || isSubmitting) return;
+    const parsedAmount = Number(amountInput || 0);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) return;
     
     setIsSubmitting(true);
     try {
       await saveBudget({
         category_id: selectedCategoryId,
-        amount: Number(amountInput || 0),
+        amount: parsedAmount,
         month: currentMonth,
         year: currentYear
       });
@@ -132,6 +139,26 @@ export default function BudgetScreen() {
       setIsSubmitting(false);
     }
   };
+
+  const handleDeleteBudget = async () => {
+    if (!selectedCategoryId || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await saveBudget({
+        category_id: selectedCategoryId,
+        amount: 0,
+        month: currentMonth,
+        year: currentYear,
+      });
+      setModalVisible(false);
+    } catch (error: any) {
+      Alert.alert(t('common.error'), error?.message || t('budget.saveFailed'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const selectedCategory = categories.find((c) => c.id === selectedCategoryId);
 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
@@ -243,12 +270,40 @@ export default function BudgetScreen() {
             </View>
 
             <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
-              <CategoryPicker 
-                categories={categories}
-                selectedCategoryId={selectedCategoryId}
-                onSelect={(cat) => setSelectedCategoryId(cat.id)}
-                label={t('common.category')}
-              />
+              {isEditing && selectedCategory ? (
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>{t('common.category')}</Text>
+                  <View
+                    style={[
+                      styles.readonlyCategory,
+                      { backgroundColor: colors.inputBackground, borderColor: colors.border },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.iconWrapper,
+                        { backgroundColor: (selectedCategory.color || colors.primary) + '20' },
+                      ]}
+                    >
+                      <MaterialCommunityIcons
+                        name={(selectedCategory.icon as any) || 'help-circle'}
+                        size={20}
+                        color={selectedCategory.color || colors.primary}
+                      />
+                    </View>
+                    <Text style={[Typography.body, { color: colors.text, fontWeight: '600' }]}>
+                      {selectedCategory.name}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <CategoryPicker 
+                  categories={categories}
+                  selectedCategoryId={selectedCategoryId}
+                  onSelect={(cat) => setSelectedCategoryId(cat.id)}
+                  label={t('common.category')}
+                />
+              )}
 
               <Text style={[styles.label, { color: colors.textSecondary }]}>{t('common.amount')}</Text>
               <View style={[styles.inputContainer, { backgroundColor: colors.inputBackground }]}>
@@ -286,6 +341,22 @@ export default function BudgetScreen() {
                   {isSubmitting ? '...' : t('common.save')}
                 </Text>
               </TouchableOpacity>
+
+              {isEditing && (
+                <TouchableOpacity
+                  style={[
+                    styles.deleteBtn,
+                    { borderColor: colors.danger, opacity: isSubmitting ? 0.5 : 1 },
+                  ]}
+                  onPress={handleDeleteBudget}
+                  disabled={isSubmitting}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
+                  <Text style={{ color: colors.danger, fontWeight: '600', fontSize: 15 }}>
+                    {t('common.delete')}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -423,5 +494,22 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     alignItems: 'center',
+  },
+  deleteBtn: {
+    marginTop: 10,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  readonlyCategory: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
   },
 });
