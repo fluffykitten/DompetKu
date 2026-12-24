@@ -1,14 +1,59 @@
 import * as SQLite from 'expo-sqlite';
 
-let dbCache: SQLite.SQLiteDatabase | null = null;
+let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let txDepth = 0;
 
 export const getDb = async (): Promise<SQLite.SQLiteDatabase> => {
-  if (dbCache) {
-    return dbCache;
+  if (!dbPromise) {
+    dbPromise = (async () => {
+      const db = await SQLite.openDatabaseAsync('dompetku.db');
+      await db.execAsync('PRAGMA foreign_keys = ON;');
+      return db;
+    })().catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
   }
-  
-  dbCache = await SQLite.openDatabaseAsync('dompetku.db');
-  return dbCache;
+  return dbPromise;
+};
+
+// Re-entrant transaction wrapper using SAVEPOINT for nested calls
+export const withTransaction = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const db = await getDb();
+  const isRoot = txDepth === 0;
+  const savepoint = `sp_${txDepth}`;
+  txDepth += 1;
+
+  try {
+    if (isRoot) {
+      await db.execAsync('BEGIN TRANSACTION;');
+    } else {
+      await db.execAsync(`SAVEPOINT ${savepoint};`);
+    }
+
+    const result = await fn();
+
+    if (isRoot) {
+      await db.execAsync('COMMIT;');
+    } else {
+      await db.execAsync(`RELEASE SAVEPOINT ${savepoint};`);
+    }
+    return result;
+  } catch (err) {
+    try {
+      if (isRoot) {
+        await db.execAsync('ROLLBACK;');
+      } else {
+        await db.execAsync(`ROLLBACK TO SAVEPOINT ${savepoint};`);
+        await db.execAsync(`RELEASE SAVEPOINT ${savepoint};`);
+      }
+    } catch (rollbackErr) {
+      console.warn('Transaction rollback error:', rollbackErr);
+    }
+    throw err;
+  } finally {
+    txDepth -= 1;
+  }
 };
 
 // Types for SQLite results

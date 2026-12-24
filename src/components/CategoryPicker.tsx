@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { 
-  View, Text, StyleSheet, TouchableOpacity, Modal, 
-  FlatList, Dimensions
+import {
+  View, Text, StyleSheet, TouchableOpacity, Modal,
+  FlatList, useWindowDimensions
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -9,8 +9,6 @@ import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { Category } from '../types';
 import { useTranslation } from 'react-i18next';
-
-const { height } = Dimensions.get('window');
 
 interface CategoryPickerProps {
   categories: Category[];
@@ -29,6 +27,7 @@ export default function CategoryPicker({
 }: CategoryPickerProps) {
   const { colors } = useTheme();
   const { t } = useTranslation();
+  const { height } = useWindowDimensions();
   const [modalVisible, setModalVisible] = useState(false);
 
   const selectedCategory = categories.find(c => c.id === selectedCategoryId);
@@ -82,7 +81,7 @@ export default function CategoryPicker({
             activeOpacity={1} 
             onPress={() => setModalVisible(false)} 
           />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, maxHeight: height * 0.7 }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderLight }]}>
               <Text style={[styles.modalTitle, Typography.h4, { color: colors.text }]}>
                 {t('common.category')}
@@ -179,7 +178,6 @@ const styles = StyleSheet.create({
   modalContent: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: height * 0.7,
     minHeight: 300,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -2 },

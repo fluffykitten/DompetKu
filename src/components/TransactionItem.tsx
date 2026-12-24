@@ -6,6 +6,7 @@ import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
 import { Transaction } from '../types';
 import { formatDate } from '../utils/dateUtils';
+import { useTranslation } from 'react-i18next';
 
 interface TransactionItemProps {
   transaction: Transaction;
@@ -20,6 +21,7 @@ export default function TransactionItem({
 }: TransactionItemProps) {
   const { colors } = useTheme();
   const { formatCurrency } = useCurrency();
+  const { t } = useTranslation();
 
   const isIncome = transaction.type === 'income';
 
@@ -41,16 +43,16 @@ export default function TransactionItem({
       <View style={styles.detailsContainer}>
         <View style={styles.topRow}>
           <Text style={[styles.categoryName, Typography.body, { color: colors.text }]} numberOfLines={1}>
-            {transaction.category_name || 'Tidak ada kategori'}
+            {transaction.category_name || t('common.noCategory')}
           </Text>
-          <Text 
+          <Text
             style={[
-              styles.amount, 
-              Typography.body, 
-              { color: transaction.type === 'income' ? colors.income : colors.expense }
+              styles.amount,
+              Typography.body,
+              { color: isIncome ? colors.income : colors.expense }
             ]}
           >
-            {transaction.type === 'income' ? '+' : '-'}{formatCurrency(transaction.amount)}
+            {isIncome ? '+' : '-'}{formatCurrency(transaction.amount)}
           </Text>
         </View>
         
@@ -79,7 +81,7 @@ export default function TransactionItem({
               color={transaction.account_color || colors.textSecondary} 
             />
             <Text style={[styles.accountText, { color: transaction.account_color || colors.textSecondary }]}>
-              {transaction.account_name || 'Akun'}
+              {transaction.account_name || t('common.account')}
             </Text>
           </View>
         </View>

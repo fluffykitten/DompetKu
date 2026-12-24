@@ -19,7 +19,16 @@
     "income": "Pemasukan",
     "expense": "Pengeluaran",
     "balance": "Saldo",
-    "search": "Cari"
+    "search": "Cari",
+    "calculator": "Kalkulator",
+    "reset": "Reset",
+    "default": "Utama",
+    "noCategory": "Tidak ada kategori",
+    "spent": "Terpakai",
+    "all": "Semua",
+    "today": "Hari Ini",
+    "yesterday": "Kemarin",
+    "unknown": "Tidak diketahui"
   },
   "navigation": {
     "dashboard": "Beranda",
@@ -29,7 +38,9 @@
     "settings": "Pengaturan",
     "addTransaction": "Tambah Transaksi",
     "categories": "Kategori",
-    "accounts": "Akun Keuangan"
+    "accounts": "Akun Keuangan",
+    "autoSync": "Auto-Sync Notifikasi",
+    "pendingTransactions": "Transaksi Tertunda"
   },
   "dashboard": {
     "greeting": "Halo,",
@@ -41,9 +52,15 @@
     "quickActions": "Aksi Cepat",
     "addCashflow": "+ Pemasukan / Pengeluaran",
     "accountsOverview": "Ringkasan Akun",
-    "transfer": "Transfer"
+    "transfer": "Transfer",
+    "goodMorning": "Selamat Pagi,",
+    "goodAfternoon": "Selamat Siang,",
+    "goodEvening": "Selamat Sore,",
+    "goodNight": "Selamat Malam,",
+    "defaultUser": "User"
   },
   "transactions": {
+    "title": "Transaksi",
     "filter": "Filter",
     "sortBy": "Urutkan",
     "allAccounts": "Semua Akun",
@@ -54,7 +71,14 @@
     "deleteConfirmTitle": "Hapus Transaksi",
     "deleteConfirmDesc": "Apakah Anda yakin ingin menghapus transaksi ini?",
     "emptyList": "Tidak ada transaksi",
-    "emptyListDesc": "Tambahkan transaksi pertama Anda dengan menekan tombol plus dibawah"
+    "emptyListDesc": "Tambahkan transaksi pertama Anda dengan menekan tombol plus dibawah",
+    "amountRequired": "Masukkan jumlah yang valid",
+    "categoryRequired": "Pilih kategori transaksi",
+    "accountRequired": "Pilih akun pembayaran",
+    "notePlaceholder": "Tambahkan catatan...",
+    "saveAsQuickAction": "Simpan sebagai Aksi Cepat",
+    "saveAsQuickActionDesc": "Tambahkan pintasan di Beranda",
+    "saveFailed": "Gagal menyimpan transaksi"
   },
   "budget": {
     "title": "Anggaran Bulanan",
@@ -67,7 +91,9 @@
     "noBudgets": "Belum ada anggaran",
     "noBudgetsDesc": "Mulai kelola keuangan Anda dengan membuat anggaran",
     "deleteConfirmTitle": "Hapus Anggaran",
-    "deleteConfirmDesc": "Apakah Anda yakin ingin menghapus anggaran ini?"
+    "deleteConfirmDesc": "Apakah Anda yakin ingin menghapus anggaran ini?",
+    "deleteHint": "Isi 0 untuk menghapus anggaran",
+    "saveFailed": "Gagal menyimpan anggaran"
   },
   "statistics": {
     "title": "Statistik Keuangan",
@@ -75,7 +101,11 @@
     "monthlyTrend": "Tren 6 Bulan Terakhir",
     "accountBalance": "Saldo per Akun",
     "noData": "Data tidak cukup",
-    "noDataDesc": "Tambahkan lebih banyak transaksi untuk melihat statistik"
+    "noDataDesc": "Tambahkan lebih banyak transaksi untuk melihat statistik",
+    "dailyTrend": "Tren Pengeluaran Harian",
+    "incomeLegend": "Masuk",
+    "expenseLegend": "Keluar",
+    "other": "Lainnya"
   },
   "settings": {
     "profile": "Profil",
@@ -111,7 +141,24 @@
     "resetFinalConfirmTitle": "Konfirmasi Terakhir",
     "resetFinalConfirmWarning": "Apakah Anda benar-benar yakin? Semua data AKAN TERHAPUS PERMANEN.",
     "permanentDelete": "Hapus Permanen",
-    "aboutApp": "Data Anda disimpan aman secara lokal di perangkat ini."
+    "aboutApp": "Data Anda disimpan aman secara lokal di perangkat ini.",
+    "nameLabel": "Nama",
+    "namePlaceholder": "Masukkan nama Anda",
+    "avatarColor": "Warna Avatar",
+    "customCurrencyTitle": "Pengaturan Mata Uang Kustom",
+    "symbol": "Simbol",
+    "position": "Posisi",
+    "positionLeft": "Kiri (Rp 1.000)",
+    "positionRight": "Kanan (1.000 €)",
+    "groupSeparator": "Pemisah Ribuan",
+    "decimalSeparator": "Simbol Desimal",
+    "invalidCurrencySeparators": "Pemisah ribuan dan desimal harus diisi dan berbeda.",
+    "resetSuccess": "Semua data aplikasi telah direset.",
+    "profileSaveError": "Gagal menyimpan profil.",
+    "appLockDisableError": "Gagal memperbarui pengaturan Kunci Aplikasi.",
+    "backupFrom": "Backup dari",
+    "invalidBackupFile": "File backup DompetKu tidak valid.",
+    "restoreSuccess": "Data berhasil dipulihkan."
   },
   "security": {
     "lockedTitle": "DompetKu Terkunci",
@@ -174,6 +221,35 @@
     "enterAmount": "Masukkan nominal",
     "availableBalance": "Saldo tersedia"
   },
+  "accounts": {
+    "cash": "Tunai",
+    "bank": "Bank",
+    "ewallet": "E-Wallet",
+    "addAccount": "Tambah Akun",
+    "editAccount": "Edit Akun",
+    "deleteAccount": "Hapus Akun",
+    "deleteWarning": "Menghapus akun ini juga akan menghapus semua transaksinya. Lanjutkan?",
+    "namePlaceholder": "Nama akun",
+    "initialBalance": "Saldo Awal",
+    "setDefault": "Jadikan Utama",
+    "accountType": "Tipe Akun",
+    "color": "Warna",
+    "icon": "Ikon",
+    "nameRequired": "Nama akun wajib diisi",
+    "emptyAccounts": "Belum ada akun",
+    "singleAccountTransferHint": "Tambahkan akun lain untuk melakukan transfer"
+  },
+  "categories": {
+    "addCategory": "Tambah Kategori",
+    "editCategory": "Edit Kategori",
+    "deleteCategory": "Hapus Kategori",
+    "deleteConfirm": "Kategori yang dipakai di transaksi, anggaran, atau aksi cepat tidak dapat dihapus. Hapus kategori ini?",
+    "namePlaceholder": "Nama kategori",
+    "nameRequired": "Nama kategori wajib diisi",
+    "defaultReadonly": "Kategori bawaan tidak dapat diedit.",
+    "color": "Warna",
+    "icon": "Ikon"
+  },
   "widget": {
     "settingsTitle": "Pengaturan Widget",
     "settingsDesc": "Sesuaikan elemen yang ditampilkan pada Widget Home Screen perangkat Anda.",
@@ -186,5 +262,51 @@
     "note": "Widget bawaan Android akan diperbarui secara otomatis setiap beberapa saat. Anda mungkin perlu melakukan \"Tap\" pada widget untuk memaksa update instan.",
     "menuTitle": "Widget Layar Utama",
     "menuSubtitle": "Atur tampilan widget OS Anda"
+  },
+  "autoSync": {
+    "menuTitle": "Auto-Sync (Notifikasi)",
+    "menuSubtitle": "Deteksi transaksi GoPay, ShopeePay & Livin'",
+    "bannerTitle": "{{count}} transaksi tertunda terdeteksi",
+    "bannerSubtitle": "Ketuk untuk meninjau dan menyetujui dari notifikasi",
+    "bannerAction": "Tinjau",
+    "permissionTitle": "Akses Notifikasi",
+    "permissionGranted": "Izin aktif — DompetKu dapat membaca notifikasi dari aplikasi yang dipilih.",
+    "permissionNeeded": "Berikan Akses Notifikasi agar DompetKu dapat mendeteksi transaksi dari GoPay, ShopeePay, dan Livin' Mandiri secara lokal di perangkat Anda.",
+    "permissionUnavailable": "Auto-Sync Notifikasi hanya tersedia di build native Android. Anda tetap dapat menguji parser di simulator bawah.",
+    "openSettings": "Buka Akses Notifikasi",
+    "permissionRequiredAlert": "Silakan aktifkan Akses Notifikasi di Pengaturan Android terlebih dahulu.",
+    "enableTitle": "Aktifkan Auto-Sync",
+    "enableDesc": "Otomatis antrekan transaksi terdeteksi untuk Anda tinjau",
+    "supportedApps": "Aplikasi Didukung & Pemetaan Akun",
+    "supportedAppsDesc": "Pilih aplikasi yang dipantau dan akun DompetKu tujuannya.",
+    "mappedAccount": "Akun",
+    "autoMatch": "Default / Cocok otomatis",
+    "selectAccount": "Pilih akun untuk {{app}}",
+    "pendingInbox": "Kotak Masuk Transaksi Tertunda",
+    "pendingInboxDesc": "{{count}} menunggu ditinjau",
+    "pendingInboxEmpty": "Tidak ada transaksi tertunda",
+    "simulatorTitle": "Uji / Simulasi Notifikasi",
+    "simulatorDesc": "Uji parser langsung tanpa menunggu notifikasi bank asli.",
+    "customTest": "Simulasi Notifikasi Kustom",
+    "customTestTitle": "Judul Notifikasi",
+    "customTestText": "Isi Notifikasi",
+    "runTest": "Simulasikan",
+    "testInserted": "Berhasil diparse & ditambahkan ke Transaksi Tertunda!",
+    "testIgnored": "Notifikasi diabaikan (tidak ada nominal/sinyal transaksi valid atau terdeteksi promo).",
+    "testDuplicate": "Notifikasi duplikat dilewati.",
+    "approve": "Setujui",
+    "dismiss": "Abaikan",
+    "approveAll": "Setujui Semua",
+    "dismissAll": "Abaikan Semua",
+    "dismissAllConfirm": "Abaikan semua {{count}} transaksi tertunda?",
+    "approveAllConfirm": "Setujui semua {{count}} transaksi tertunda yang memiliki akun & kategori?",
+    "approvedToast": "Transaksi ditambahkan!",
+    "approvedAllResult": "Menyetujui {{approved}} transaksi.",
+    "missingMapping": "Silakan edit untuk memilih akun dan kategori terlebih dahulu.",
+    "emptyTitle": "Semua beres!",
+    "emptyDesc": "Tidak ada transaksi tertunda dari notifikasi saat ini.",
+    "goToSettings": "Buka Pengaturan Auto-Sync",
+    "rawNotification": "Notifikasi asli",
+    "privacyNote": "100% privat dan lokal. DompetKu tidak pernah mengakses login bank atau mengirim isi notifikasi keluar perangkat."
   }
 }

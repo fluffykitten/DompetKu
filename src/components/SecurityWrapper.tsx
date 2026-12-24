@@ -13,7 +13,6 @@ export const SecurityWrapper: React.FC<{ children: React.ReactNode }> = ({ child
   const [isChecking, setIsChecking] = useState(true);
   // Bug Fix #1: Default isLocked ke true agar konten tidak flash sebelum pengecekan selesai
   const [isLocked, setIsLocked] = useState(true);
-  const [isSecurityEnabled, setIsSecurityEnabled] = useState(false);
   // Bug Fix #3: Track jika device tidak punya biometrik agar tidak silent unlock
   const [noBiometric, setNoBiometric] = useState(false);
   const { colors } = useTheme();
@@ -58,7 +57,6 @@ export const SecurityWrapper: React.FC<{ children: React.ReactNode }> = ({ child
     try {
       const lockedStr = await AsyncStorage.getItem(SECURITY_STORAGE_KEY);
       const securityOn = lockedStr === 'true';
-      setIsSecurityEnabled(securityOn);
 
       if (securityOn) {
         setIsLocked(true);
@@ -142,7 +140,7 @@ export const SecurityWrapper: React.FC<{ children: React.ReactNode }> = ({ child
         isPrompting.current = false;
       }, 500);
     }
-  }, []);
+  }, [t]);
 
   // Saat masih checking, tampilkan layar kosong (match background color)
   if (isChecking) {
@@ -153,7 +151,7 @@ export const SecurityWrapper: React.FC<{ children: React.ReactNode }> = ({ child
   if (isLocked) {
     return (
       <View style={[styles.lockedContainer, { backgroundColor: colors.background }]}>
-        <View style={styles.iconContainer}>
+        <View style={[styles.iconContainer, { backgroundColor: colors.primary + '1A' }]}>
           <MaterialCommunityIcons name="shield-lock-outline" size={80} color={colors.primary} />
         </View>
         <Text style={[Typography.h2, { color: colors.text, marginBottom: 8 }]}>{t('security.lockedTitle')}</Text>
@@ -198,7 +196,6 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: 'rgba(108, 99, 255, 0.1)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,

@@ -2,7 +2,7 @@
 // DompetKu - Theme Context
 // ============================================================
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { Colors, ColorScheme } from './colors';
 import { ThemeMode } from '../types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -14,12 +14,7 @@ interface ThemeContextType {
   setTheme: (mode: ThemeMode) => void;
 }
 
-const ThemeContext = createContext<ThemeContextType>({
-  mode: 'light',
-  colors: Colors.light,
-  toggleTheme: () => {},
-  setTheme: () => {},
-});
+const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 const THEME_STORAGE_KEY = '@dompetku_theme_mode';
 
@@ -35,19 +30,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const colors = mode === 'light' ? Colors.light : Colors.dark;
 
-  const toggleTheme = () => {
-    const newMode = mode === 'light' ? 'dark' : 'light';
-    setMode(newMode);
-    AsyncStorage.setItem(THEME_STORAGE_KEY, newMode).catch(() => {});
-  };
+  const toggleTheme = useCallback(() => {
+    setMode((prev) => {
+      const newMode = prev === 'light' ? 'dark' : 'light';
+      AsyncStorage.setItem(THEME_STORAGE_KEY, newMode).catch(() => {});
+      return newMode;
+    });
+  }, []);
 
-  const setTheme = (newMode: ThemeMode) => {
+  const setTheme = useCallback((newMode: ThemeMode) => {
     setMode(newMode);
     AsyncStorage.setItem(THEME_STORAGE_KEY, newMode).catch(() => {});
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ mode, colors, toggleTheme, setTheme }),
+    [mode, colors, toggleTheme, setTheme]
+  );
 
   return (
-    <ThemeContext.Provider value={{ mode, colors, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

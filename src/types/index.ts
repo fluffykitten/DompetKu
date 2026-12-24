@@ -5,6 +5,39 @@
 export type TransactionType = 'income' | 'expense';
 export type AccountType = 'cash' | 'bank' | 'ewallet';
 export type ThemeMode = 'light' | 'dark';
+export type SyncProvider = 'gopay' | 'shopeepay' | 'livin';
+export type PendingTransactionStatus = 'pending' | 'approved' | 'dismissed';
+
+export interface RawNotificationPayload {
+  id: string;
+  packageName: string;
+  title: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface PendingTransaction {
+  id: number;
+  notif_hash: string;
+  source_app: SyncProvider;
+  package_name: string;
+  type: TransactionType;
+  amount: number;
+  merchant: string;
+  raw_title: string;
+  raw_text: string;
+  suggested_account_id: number | null;
+  suggested_category_id: number | null;
+  date: string;
+  status: PendingTransactionStatus;
+  created_at: string;
+  // Joined fields
+  account_name?: string | null;
+  account_color?: string | null;
+  category_name?: string | null;
+  category_icon?: string | null;
+  category_color?: string | null;
+}
 
 export interface Account {
   id: number;
@@ -67,20 +100,11 @@ export interface QuickButton {
   sort_order: number;
   // Joined fields
   category_name?: string;
-  account_id?: number;
 }
 
 export interface Setting {
   key: string;
   value: string;
-}
-
-export interface CurrencyConfig {
-  code: string;
-  symbol: string;
-  name: string;
-  locale: string;
-  decimals: number;
 }
 
 export interface MonthlyStats {

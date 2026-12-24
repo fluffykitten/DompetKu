@@ -1,7 +1,7 @@
 import React from 'react';
-import { 
-  View, Text, StyleSheet, Modal, TouchableOpacity, 
-  TouchableWithoutFeedback, Animated
+import {
+  View, Text, StyleSheet, Modal, TouchableOpacity,
+  TouchableWithoutFeedback
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
@@ -81,7 +81,7 @@ export default function TransactionOptionsModal({
                       color={transaction.account_color || colors.textSecondary} 
                     />
                     <Text style={[styles.accountText, { color: transaction.account_color || colors.textSecondary }]}>
-                      {transaction.account_name || 'Akun'}
+                      {transaction.account_name || t('common.account')}
                     </Text>
                   </View>
                 </View>

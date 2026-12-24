@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from 'react';
-import { executeSql, fetchAll, fetchOne } from '../database/db';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { fetchAll } from '../database/db';
 import { CategoryStats, MonthlyStats, AccountStats } from '../types';
 
 export const useStatistics = (month: number, year: number, accountId?: number, categoryId?: number) => {
@@ -7,16 +7,18 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
   const [error, setError] = useState<string | null>(null);
   const [expenseByCategory, setExpenseByCategory] = useState<CategoryStats[]>([]);
   const [monthlyTrend, setMonthlyTrend] = useState<MonthlyStats[]>([]);
-  const [dailyTrend, setDailyTrend] = useState<{day: string, amount: number}[]>([]);
+  const [dailyTrend, setDailyTrend] = useState<{ day: string; amount: number }[]>([]);
   const [accountBalances, setAccountBalances] = useState<AccountStats[]>([]);
+  const requestIdRef = useRef(0);
 
   const fetchStats = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     try {
       setLoading(true);
       const monthStr = month.toString().padStart(2, '0');
       const datePrefix = `${year}-${monthStr}-`;
-      
-      const args: any[] = [`%${datePrefix}%`];
+
+      const args: any[] = [`${datePrefix}%`];
       let accountFilter = '';
       if (accountId) {
         accountFilter = ' AND t.account_id = ?';
@@ -29,9 +31,9 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
         args.push(categoryId);
       }
 
-      // 1. Fetch Expenses Breakdown by Category
+      // 1. Expenses Breakdown by Category
       const expenseCatQuery = `
-        SELECT 
+        SELECT
           c.id as category_id, c.name as category_name, c.icon as category_icon, c.color as category_color,
           SUM(t.amount) as total
         FROM transactions t
@@ -41,62 +43,71 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
         ORDER BY total DESC
       `;
       const catStats = await fetchAll<any>(expenseCatQuery, args);
-      
-      // Calculate percentages
-      const totalExpense = catStats.reduce((sum, item) => sum + item.total, 0);
-      const statsWithPercent: CategoryStats[] = catStats.map(item => ({
-        ...item,
-        percentage: totalExpense > 0 ? (item.total / totalExpense) * 100 : 0
-      }));
-      setExpenseByCategory(statsWithPercent);
+      if (requestId !== requestIdRef.current) return;
 
-      // 2. Fetch Last 6 Months Trend
-      // Need a bit of logic to generate the last 6 months list easily in SQLite
-      const trendData: MonthlyStats[] = [];
+      const totalExpense = catStats.reduce((sum, item) => sum + item.total, 0);
+      const statsWithPercent: CategoryStats[] = catStats.map((item) => ({
+        ...item,
+        percentage: totalExpense > 0 ? (item.total / totalExpense) * 100 : 0,
+      }));
+
+      // 2. Last 6 Months Trend in a single grouped query
+      const buckets: { month: number; year: number; key: string }[] = [];
       let iterMonth = month;
       let iterYear = year;
-      
       for (let i = 0; i < 6; i++) {
-        const iterMonthStr = iterMonth.toString().padStart(2, '0');
-        const iterPrefix = `${iterYear}-${iterMonthStr}-`;
-        const trendArgs: any[] = [`%${iterPrefix}%`];
-        let trendAccountFilter = accountFilter;
-        let trendCategoryFilter = categoryFilter;
-        if (accountId) { trendArgs.push(accountId); }
-        if (categoryId) { trendArgs.push(categoryId); }
-
-        const trendQuery = `
-          SELECT 
-            SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
-            SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense
-          FROM transactions t
-          WHERE date LIKE ? ${trendAccountFilter} ${trendCategoryFilter}
-        `;
-        const res = await fetchOne<{income: number, expense: number}>(trendQuery, trendArgs);
-        
-        trendData.unshift({
-          month: iterMonth,
-          year: iterYear,
-          income: res?.income || 0,
-          expense: res?.expense || 0
-        });
-
+        const key = `${iterYear}-${iterMonth.toString().padStart(2, '0')}`;
+        buckets.unshift({ month: iterMonth, year: iterYear, key });
         iterMonth--;
         if (iterMonth === 0) {
           iterMonth = 12;
           iterYear--;
         }
       }
-      setMonthlyTrend(trendData);
 
-      // Menggunakan fallback substr jika strftime fail (seperti di format iOS ISO string)
+      const startKey = `${buckets[0].key}-01`;
+      let endMonth = month + 1;
+      let endYear = year;
+      if (endMonth === 13) {
+        endMonth = 1;
+        endYear += 1;
+      }
+      const endKey = `${endYear}-${endMonth.toString().padStart(2, '0')}-01`;
+
+      const trendArgs: any[] = [startKey, endKey];
+      if (accountId) trendArgs.push(accountId);
+      if (categoryId) trendArgs.push(categoryId);
+
+      const trendQuery = `
+        SELECT
+          substr(date, 1, 7) as ym,
+          COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) as income,
+          COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) as expense
+        FROM transactions t
+        WHERE t.date >= ? AND t.date < ? ${accountFilter} ${categoryFilter}
+        GROUP BY substr(date, 1, 7)
+      `;
+      const trendRows = await fetchAll<{ ym: string; income: number; expense: number }>(trendQuery, trendArgs);
+      if (requestId !== requestIdRef.current) return;
+
+      const trendMap = new Map(trendRows.map((r) => [r.ym, r]));
+      const trendData: MonthlyStats[] = buckets.map((b) => {
+        const row = trendMap.get(b.key);
+        return {
+          month: b.month,
+          year: b.year,
+          income: row?.income || 0,
+          expense: row?.expense || 0,
+        };
+      });
+
+      // 3. Daily Expense Trend
       let dailyQuery = `
-        SELECT substr(date, 9, 2) as day, SUM(amount) as amount 
-        FROM transactions 
+        SELECT substr(date, 9, 2) as day, SUM(amount) as amount
+        FROM transactions
         WHERE date LIKE ? AND type = 'expense'
       `;
-      const dailyArgs: any[] = [`%${datePrefix}%`];
-      
+      const dailyArgs: any[] = [`${datePrefix}%`];
       if (accountId) {
         dailyQuery += ` AND account_id = ?`;
         dailyArgs.push(accountId);
@@ -107,40 +118,52 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
       }
       dailyQuery += ` GROUP BY substr(date, 9, 2) ORDER BY day ASC`;
 
-      const dailyRes = await fetchAll<{day: string, amount: number}>(dailyQuery, dailyArgs);
-      // To make a complete line chart, we should ideally fill missing days with 0
-      setDailyTrend(dailyRes);
+      const dailyRes = await fetchAll<{ day: string; amount: number }>(dailyQuery, dailyArgs);
+      if (requestId !== requestIdRef.current) return;
 
-      // 4. Fetch Account Balance Comparisons
+      // 4. Account Balance Comparisons (with COALESCE and optional accountId filter)
       let categorySubFilter = '';
-      const accArgs: any[] = [`%${datePrefix}%`];
+      const accArgs: any[] = [`${datePrefix}%`];
       if (categoryId) {
         categorySubFilter = ' AND category_id = ?';
         accArgs.push(categoryId);
       }
-      accArgs.push(`%${datePrefix}%`);
+      accArgs.push(`${datePrefix}%`);
       if (categoryId) {
         accArgs.push(categoryId);
       }
+      let accountWhere = '';
+      if (accountId) {
+        accountWhere = ' WHERE a.id = ?';
+        accArgs.push(accountId);
+      }
 
       const accountQuery = `
-        SELECT 
-          a.id as account_id, a.name as account_name, a.type as account_type, 
+        SELECT
+          a.id as account_id, a.name as account_name, a.type as account_type,
           a.icon as account_icon, a.color as account_color, a.balance,
-          (SELECT SUM(amount) FROM transactions WHERE account_id = a.id AND type = 'income' AND date LIKE ? ${categorySubFilter}) as income,
-          (SELECT SUM(amount) FROM transactions WHERE account_id = a.id AND type = 'expense' AND date LIKE ? ${categorySubFilter}) as expense
+          COALESCE((SELECT SUM(amount) FROM transactions WHERE account_id = a.id AND type = 'income' AND date LIKE ? ${categorySubFilter}), 0) as income,
+          COALESCE((SELECT SUM(amount) FROM transactions WHERE account_id = a.id AND type = 'expense' AND date LIKE ? ${categorySubFilter}), 0) as expense
         FROM accounts a
+        ${accountWhere}
         ORDER BY a.balance DESC
       `;
       const accStats = await fetchAll<AccountStats>(accountQuery, accArgs);
-      setAccountBalances(accStats);
+      if (requestId !== requestIdRef.current) return;
 
+      setExpenseByCategory(statsWithPercent);
+      setMonthlyTrend(trendData);
+      setDailyTrend(dailyRes);
+      setAccountBalances(accStats);
       setError(null);
     } catch (err: any) {
+      if (requestId !== requestIdRef.current) return;
       setError(err.message || 'Failed to fetch statistics');
       console.error(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [month, year, accountId, categoryId]);
 
@@ -155,6 +178,6 @@ export const useStatistics = (month: number, year: number, accountId?: number, c
     accountBalances,
     loading,
     error,
-    refreshStats: fetchStats
+    refreshStats: fetchStats,
   };
 };

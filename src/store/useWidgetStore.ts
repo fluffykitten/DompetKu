@@ -18,11 +18,16 @@ export const useWidgetStore = create<WidgetStore>()(
       showQuickActions: true,
       showRecentTransactions: true,
       showTotalBalance: true,
-      setPreference: (key: keyof WidgetPreferences, value: boolean) => set((state: WidgetStore) => ({ ...state, [key]: value })),
+      setPreference: (key: keyof WidgetPreferences, value: boolean) => set({ [key]: value }),
     }),
     {
       name: 'dompetku-widget-preferences',
       storage: createJSONStorage(() => AsyncStorage),
+      partialize: (state) => ({
+        showQuickActions: state.showQuickActions,
+        showRecentTransactions: state.showRecentTransactions,
+        showTotalBalance: state.showTotalBalance,
+      }),
     }
   )
 );

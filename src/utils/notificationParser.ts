@@ -1,0 +1,481 @@
+import { RawNotificationPayload, SyncProvider, TransactionType } from '../types';
+import { toLocalISOString } from './dateUtils';
+
+export interface ProviderMetadata {
+  id: SyncProvider;
+  label: string;
+  color: string;
+  icon: string;
+  packages: string[];
+  accountMatchKeywords: string[];
+}
+
+export const SUPPORTED_PROVIDERS: Record<SyncProvider, ProviderMetadata> = {
+  gopay: {
+    id: 'gopay',
+    label: 'GoPay',
+    color: '#00AED6',
+    icon: 'wallet',
+    packages: ['com.gojek.gopay', 'com.gojek.app'],
+    accountMatchKeywords: ['gopay', 'gojek'],
+  },
+  shopeepay: {
+    id: 'shopeepay',
+    label: 'ShopeePay',
+    color: '#EE4D2D',
+    icon: 'shopping',
+    packages: ['com.shopeepay.id', 'com.shopee.id'],
+    accountMatchKeywords: ['shopeepay', 'shopee', 'spay'],
+  },
+  livin: {
+    id: 'livin',
+    label: "Livin' Mandiri",
+    color: '#003D79',
+    icon: 'bank',
+    packages: ['id.bmri.livin'],
+    accountMatchKeywords: ['livin', 'mandiri'],
+  },
+};
+
+export const PROVIDER_LIST: ProviderMetadata[] = [
+  SUPPORTED_PROVIDERS.gopay,
+  SUPPORTED_PROVIDERS.shopeepay,
+  SUPPORTED_PROVIDERS.livin,
+];
+
+const SUPER_APP_PACKAGES = new Set(['com.gojek.app', 'com.shopee.id']);
+
+const SUPER_APP_WALLET_KEYWORDS = [
+  'gopay',
+  'shopeepay',
+  'spay',
+  'qris',
+  'pembayaran',
+  'bayar',
+  'transfer',
+  'top up',
+  'topup',
+  'isi saldo',
+  'terima',
+  'saldo',
+  'refund',
+  'pengembalian dana',
+  'paid',
+  'received',
+];
+
+const PROMO_PATTERNS = [
+  'cashback hingga',
+  'diskon hingga',
+  'diskon s.d',
+  'voucher',
+  'kode promo',
+  'flash sale',
+  'gratis ongkir',
+  'klaim sekarang',
+  'serbu',
+  'jangan lewatkan',
+  'penawaran spesial',
+  'promo menarik',
+  'promo spesial',
+  'promo hari ini',
+  'kupon',
+  'berburu',
+  'checkout sekarang',
+  'belanja sekarang',
+  'nikmati diskon',
+  'cashback s.d',
+];
+
+const CONFIRMED_TX_KEYWORDS = [
+  'berhasil',
+  'sukses',
+  'transaksi berhasil',
+  'pembayaran berhasil',
+  'transfer berhasil',
+  'dana masuk',
+  'terima dana',
+  'paid',
+  'received',
+  'pengembalian dana',
+  'refund berhasil',
+];
+
+const INCOME_KEYWORDS = [
+  'dana masuk',
+  'transfer masuk',
+  'terima dana',
+  'menerima',
+  'diterima',
+  'terima saldo',
+  'top up berhasil',
+  'topup berhasil',
+  'isi saldo berhasil',
+  'pengembalian dana',
+  'refund',
+  'cashback masuk',
+  'kredit',
+  'credit',
+  'masuk sebesar',
+  'received',
+  'topped up',
+  'kamu menerima',
+  'anda menerima',
+  'saldo bertambah',
+];
+
+const EXPENSE_KEYWORDS = [
+  'pembayaran berhasil',
+  'pembayaran',
+  'berhasil bayar',
+  'kamu bayar',
+  'anda bayar',
+  'bayar',
+  'transfer ke',
+  'transfer berhasil',
+  'kirim ke',
+  'transaksi berhasil',
+  'pembelian',
+  'tarik tunai',
+  'debit',
+  'qris',
+  'dipotong',
+  'keluar sebesar',
+  'paid',
+  'sent',
+  'berhasil mengirim',
+  'telah dibayar',
+];
+
+export interface ParsedTransactionNotification {
+  source_app: SyncProvider;
+  package_name: string;
+  type: TransactionType;
+  amount: number;
+  merchant: string;
+  suggestedCategoryName: string;
+  date: string;
+  raw_title: string;
+  raw_text: string;
+  notif_hash: string;
+}
+
+export function detectProvider(packageName: string): SyncProvider | null {
+  for (const meta of PROVIDER_LIST) {
+    if (meta.packages.includes(packageName)) {
+      return meta.id;
+    }
+  }
+  return null;
+}
+
+export function extractRupiahAmount(text: string): number | null {
+  const match = text.match(/(?:rp\.?|idr)\s*([\d.,]+)/i);
+  if (!match) return null;
+
+  let raw = match[1].trim().replace(/[.,]+$/, '');
+  if (!raw) return null;
+
+  const hasDot = raw.includes('.');
+  const hasComma = raw.includes(',');
+
+  let normalized: string;
+  if (hasDot && hasComma) {
+    const lastDot = raw.lastIndexOf('.');
+    const lastComma = raw.lastIndexOf(',');
+    if (lastComma > lastDot) {
+      // Indonesian style: 1.250.000,00
+      normalized = raw.replace(/\./g, '').replace(',', '.');
+    } else {
+      // US style: 1,250,000.00
+      normalized = raw.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const parts = raw.split(',');
+    const lastPart = parts[parts.length - 1];
+    if (parts.length > 2 || lastPart.length === 3) {
+      // Thousands separator: 50,000 or 1,250,000
+      normalized = raw.replace(/,/g, '');
+    } else {
+      // Decimal separator: 15000,50
+      normalized = raw.replace(',', '.');
+    }
+  } else if (hasDot) {
+    const parts = raw.split('.');
+    const lastPart = parts[parts.length - 1];
+    if (parts.length > 2 || lastPart.length === 3) {
+      // Thousands separator: 15.000 or 1.250.000
+      normalized = raw.replace(/\./g, '');
+    } else {
+      // Decimal separator: 15000.50
+      normalized = raw;
+    }
+  } else {
+    normalized = raw;
+  }
+
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value;
+}
+
+export function isPromoNotification(combinedLower: string): boolean {
+  const matchesPromo = PROMO_PATTERNS.some((p) => combinedLower.includes(p));
+  if (!matchesPromo) return false;
+  const hasConfirmedTx = CONFIRMED_TX_KEYWORDS.some((k) => combinedLower.includes(k));
+  return !hasConfirmedTx;
+}
+
+function classifyTransactionType(combinedLower: string): TransactionType | null {
+  const isIncome = INCOME_KEYWORDS.some((k) => combinedLower.includes(k));
+  const isExpense = EXPENSE_KEYWORDS.some((k) => combinedLower.includes(k));
+
+  if (!isIncome && !isExpense) return null;
+
+  // Prefer explicit income signals such as "dana masuk", "refund", "top up berhasil", "transfer masuk"
+  const strongIncome = [
+    'dana masuk',
+    'transfer masuk',
+    'terima dana',
+    'menerima',
+    'diterima',
+    'terima saldo',
+    'top up berhasil',
+    'topup berhasil',
+    'isi saldo berhasil',
+    'pengembalian dana',
+    'refund',
+    'cashback masuk',
+    'kredit',
+    'credit',
+    'masuk sebesar',
+    'received',
+    'topped up',
+    'saldo bertambah',
+  ].some((k) => combinedLower.includes(k));
+
+  if (strongIncome) return 'income';
+
+  const strongExpense = [
+    'transfer ke',
+    'kirim ke',
+    'pembayaran',
+    'berhasil bayar',
+    'kamu bayar',
+    'anda bayar',
+    'bayar',
+    'pembelian',
+    'tarik tunai',
+    'debit',
+    'dipotong',
+    'keluar sebesar',
+    'paid',
+    'sent',
+    'berhasil mengirim',
+    'telah dibayar',
+  ].some((k) => combinedLower.includes(k));
+
+  if (strongExpense) return 'expense';
+  return isIncome ? 'income' : 'expense';
+}
+
+function cleanMerchant(raw: string): string {
+  return raw
+    .replace(/\s*(pada|tanggal|sebesar|dengan|melalui|via|menggunakan|pukul|jam|saldo|ref|id)\b.*$/i, '')
+    .replace(/[\s.,;:!?()\-]+$/g, '')
+    .replace(/^[\s.,;:!?()\-]+/g, '')
+    .trim()
+    .slice(0, 60);
+}
+
+function extractMerchant(title: string, text: string): string {
+  const combined = `${text} ${title}`;
+
+  const patterns = [
+    /\b(?:di|at)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i,
+    /\b(?:ke|to)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i,
+    /\b(?:dari|from)\s+([A-Za-z0-9&'.\- ]{2,50}?)(?=\s*(?:sebesar|pada|tanggal|via|dengan|menggunakan|rp\.?|idr|berhasil|sukses|[.,!]|$))/i,
+  ];
+
+  for (const regex of patterns) {
+    const m = combined.match(regex);
+    if (m && m[1]) {
+      const candidate = cleanMerchant(m[1]);
+      if (candidate.length >= 2 && !/^(kamu|anda|saldo|gopay|shopeepay|livin|qris)$/i.test(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  const fallback = title.trim() || text.trim();
+  return fallback.slice(0, 60);
+}
+
+function suggestCategoryName(type: TransactionType, textLower: string): string {
+  if (type === 'income') {
+    if (textLower.includes('gaji') || textLower.includes('payroll') || textLower.includes('salary')) {
+      return 'Gaji';
+    }
+    if (textLower.includes('bonus') || textLower.includes('cashback')) {
+      return 'Bonus';
+    }
+    return 'Lainnya';
+  }
+
+  if (
+    /\b(gofood|shopeefood|grabfood|kopi|coffee|starbucks|kenangan|fore|mcd|kfc|hokben|warung|resto|restoran|bakery|makan|food|cafe|boba|mixue|chatime)\b/.test(
+      textLower
+    )
+  ) {
+    return 'Makanan';
+  }
+  if (
+    /\b(goride|gocar|grab|bluebird|transjakarta|mrt|krl|mrt|bensin|pertamina|shell|spbu|parkir|tol|traveloka|tiket|kai|kereta|transport)\b/.test(
+      textLower
+    )
+  ) {
+    return 'Transport';
+  }
+  if (
+    /\b(shopee|tokopedia|lazada|blibli|alfamart|indomaret|superindo|hypermart|uniqlo|zara|mall|belanja|mart|store|shop)\b/.test(
+      textLower
+    )
+  ) {
+    return 'Belanja';
+  }
+  if (
+    /\b(pln|listrik|pdam|air|bpjs|indihome|biznet|telkomsel|xl|indosat|tri|pulsa|paket data|tagihan|wifi|internet|cicilan)\b/.test(
+      textLower
+    )
+  ) {
+    return 'Tagihan';
+  }
+  if (
+    /\b(netflix|spotify|youtube|disney|bioskop|cgv|xxi|steam|game|hiburan|cinema)\b/.test(
+      textLower
+    )
+  ) {
+    return 'Hiburan';
+  }
+  if (
+    /\b(apotek|kimia farma|halodoc|rumah sakit|klinik|dokter|obat|kesehatan)\b/.test(
+      textLower
+    )
+  ) {
+    return 'Kesehatan';
+  }
+
+  return 'Lainnya';
+}
+
+export function buildNotificationHash(payload: RawNotificationPayload): string {
+  if (payload.id) {
+    return payload.id;
+  }
+  return `${payload.packageName}_${payload.timestamp}_${payload.title}_${payload.text}`;
+}
+
+export function parseNotification(
+  payload: RawNotificationPayload
+): ParsedTransactionNotification | null {
+  const provider = detectProvider(payload.packageName);
+  if (!provider) return null;
+
+  const title = (payload.title || '').trim();
+  const text = (payload.text || '').trim();
+  if (!title && !text) return null;
+
+  const combined = `${title} ${text}`.trim();
+  const combinedLower = combined.toLowerCase();
+
+  // For super-apps, skip unrelated notifications (rides, shipping, chat, etc.)
+  if (SUPER_APP_PACKAGES.has(payload.packageName)) {
+    const isWalletRelated = SUPER_APP_WALLET_KEYWORDS.some((k) => combinedLower.includes(k));
+    if (!isWalletRelated) return null;
+  }
+
+  if (isPromoNotification(combinedLower)) return null;
+
+  const amount = extractRupiahAmount(combined);
+  if (!amount) return null;
+
+  const type = classifyTransactionType(combinedLower);
+  if (!type) return null;
+
+  const merchant = extractMerchant(title, text);
+  const suggestedCategoryName = suggestCategoryName(type, combinedLower);
+  const ts = Number.isFinite(payload.timestamp) && payload.timestamp > 0
+    ? payload.timestamp
+    : Date.now();
+
+  return {
+    source_app: provider,
+    package_name: payload.packageName,
+    type,
+    amount,
+    merchant,
+    suggestedCategoryName,
+    date: toLocalISOString(new Date(ts)),
+    raw_title: title,
+    raw_text: text,
+    notif_hash: buildNotificationHash(payload),
+  };
+}
+
+export const SAMPLE_NOTIFICATIONS: Array<{
+  label: string;
+  provider: SyncProvider;
+  type: TransactionType;
+  packageName: string;
+  title: string;
+  text: string;
+}> = [
+  {
+    label: 'GoPay QRIS (Expense)',
+    provider: 'gopay',
+    type: 'expense',
+    packageName: 'com.gojek.gopay',
+    title: 'Pembayaran QRIS berhasil',
+    text: 'Kamu bayar Rp25.000 di Kopi Kenangan menggunakan GoPay.',
+  },
+  {
+    label: 'GoPay Receive (Income)',
+    provider: 'gopay',
+    type: 'income',
+    packageName: 'com.gojek.gopay',
+    title: 'Kamu menerima saldo GoPay',
+    text: 'Dana masuk sebesar Rp150.000 dari Budi Santoso.',
+  },
+  {
+    label: 'ShopeePay (Expense)',
+    provider: 'shopeepay',
+    type: 'expense',
+    packageName: 'com.shopeepay.id',
+    title: 'Pembayaran ShopeePay Berhasil',
+    text: 'Pembayaran sebesar Rp75.500 di Alfamart berhasil diproses.',
+  },
+  {
+    label: 'ShopeePay Refund (Income)',
+    provider: 'shopeepay',
+    type: 'income',
+    packageName: 'com.shopeepay.id',
+    title: 'Pengembalian Dana ShopeePay',
+    text: 'Refund sebesar Rp45.000 telah diterima ke saldo ShopeePay kamu.',
+  },
+  {
+    label: "Livin' Mandiri (Expense)",
+    provider: 'livin',
+    type: 'expense',
+    packageName: 'id.bmri.livin',
+    title: "Livin' by Mandiri",
+    text: 'Transaksi QRIS berhasil sebesar Rp120.000 di Superindo.',
+  },
+  {
+    label: "Livin' Mandiri (Income)",
+    provider: 'livin',
+    type: 'income',
+    packageName: 'id.bmri.livin',
+    title: "Livin' by Mandiri",
+    text: 'Transfer masuk sebesar Rp500.000 dari Andi Wijaya.',
+  },
+];

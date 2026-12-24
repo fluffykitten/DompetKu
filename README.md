@@ -23,9 +23,16 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 - 🎯 **Visual Budgeting**: Set categorized monthly budgets and watch your progress visually via dynamic bars.
 - 📱 **Android Home Screen Widget**: Customizable OS-level widget showing balance, quick action buttons, and recent transactions—with dark mode and multi-language support.
 - 💾 **100% Offline & Private**: Data is secured strictly to your local storage. Cloud-free by design with full Backup & Restore JSON capabilities natively.
+- 🔔 **Android Notification Auto-Sync**: Automatically detect GoPay, ShopeePay, and Livin' by Mandiri transactions locally on-device with a Pending Transactions review inbox and built-in notification simulator.
 - 🧙‍♂️ **First-Time Wizard**: Seamless onboarding flow providing default financial accounts (Cash, Bank) and basic categories you can configure at launch.
 
 ## 📜 Changelog
+
+### v2.0.0
+- **Feature**: Android Notification Auto-Sync with Pending Transactions review inbox for **GoPay**, **ShopeePay**, and **Livin' by Mandiri** (local `NotificationListenerService`, Rupiah parser, promo filter, account mapping, and in-app simulator).
+- **Feature**: Packaged the native Notification Listener as an Expo Config Plugin (`plugins/withNotificationSync.js`) and added a GitHub Actions workflow to build and attach the Android APK automatically on release tags.
+- **Reliability & Database**: Atomic SQLite transactions (`withTransaction` with `SAVEPOINT` nesting), `PRAGMA foreign_keys = ON`, schema versioning (v2) with query indexes, atomic backup/restore, duplicate-safe pending transaction approval, and local-timezone ISO date storage.
+- **Fixes & Polish**: Replaced `new Function` in CalculatorModal with a safe recursive-descent parser and decimal handling; fixed stale biometric/dashboard/filter closures; fixed reversed 6-month statistics bar chart and daily trend empty state; fixed onboarding duplicate starting-balance bug; blocked silent edits on default categories; switched to Hermes-safe deep-link parsing and themed NavigationContainer; initialized i18n synchronously with full EN/ID localization parity (282 keys); and added performance/stability fixes across hooks, utils, store, and widgets.
 
 ### v1.2.2
 - **Fix**: Account transfer balances no longer revert after an app restart. Transfers are now properly persisted into the transaction history automatically.

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo, memo } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput,
   Alert, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform
@@ -16,84 +16,46 @@ import { useCurrency } from '../context/CurrencyContext';
 import { Account } from '../types';
 import CalculatorModal from '../components/CalculatorModal';
 
-export default function AccountTransferScreen() {
-  const { colors } = useTheme();
-  const navigation = useNavigation();
-  const { t } = useTranslation();
-  const { accounts, refreshAccounts } = useAccounts();
-  const { formatCurrency } = useCurrency();
+interface AccountSelectorProps {
+  label: string;
+  accounts: Account[];
+  selectedId: number | null;
+  onSelect: (id: number) => void;
+  excludeId?: number | null;
+  emptyHint?: string;
+  formatCurrency: (amount: number) => string;
+  colors: any;
+}
 
-  const [fromAccountId, setFromAccountId] = useState<number | null>(null);
-  const [toAccountId, setToAccountId] = useState<number | null>(null);
-  const [amount, setAmount] = useState('');
-  const [isTransferring, setIsTransferring] = useState(false);
-  const [showCalculator, setShowCalculator] = useState(false);
+const AccountSelector = memo(function AccountSelector({
+  label,
+  accounts,
+  selectedId,
+  onSelect,
+  excludeId,
+  emptyHint,
+  formatCurrency,
+  colors,
+}: AccountSelectorProps) {
+  const filtered = useMemo(
+    () => (excludeId ? accounts.filter((a) => a.id !== excludeId) : accounts),
+    [accounts, excludeId]
+  );
 
-  const displayAmount = amount ? 
-    new Intl.NumberFormat('id-ID').format(Number(amount)) : '';
-
-  const fromAccount = accounts.find(a => a.id === fromAccountId) || null;
-  const toAccount = accounts.find(a => a.id === toAccountId) || null;
-
-  const getAccountIcon = (type: string) => {
-    switch (type) {
-      case 'cash': return 'cash';
-      case 'bank': return 'bank';
-      case 'ewallet': return 'cellphone';
-      default: return 'wallet';
-    }
-  };
-
-  const handleTransfer = async () => {
-    if (!fromAccountId || !toAccountId) {
-      Alert.alert(t('common.error'), !fromAccountId ? t('transfer.selectFromAccount') : t('transfer.selectToAccount'));
-      return;
-    }
-    if (fromAccountId === toAccountId) {
-      Alert.alert(t('common.error'), t('transfer.sameAccountError'));
-      return;
-    }
-    const numAmount = parseFloat(amount.replace(/[^0-9.]/g, ''));
-    if (!numAmount || numAmount <= 0) {
-      Alert.alert(t('common.error'), t('transfer.enterAmount'));
-      return;
-    }
-    if (fromAccount && numAmount > fromAccount.balance) {
-      Alert.alert(t('common.error'), t('transfer.insufficientBalance'));
-      return;
-    }
-
-    setIsTransferring(true);
-    try {
-      await transactionRepo.transfer(fromAccountId, toAccountId, numAmount);
-      await refreshAccounts();
-      navigation.goBack();
-    } catch (err: any) {
-      Alert.alert(t('common.error'), err.message || t('common.error'));
-    } finally {
-      setIsTransferring(false);
-    }
-  };
-
-  const AccountSelector = ({
-    label,
-    selectedId,
-    onSelect,
-    excludeId,
-  }: {
-    label: string;
-    selectedId: number | null;
-    onSelect: (id: number) => void;
-    excludeId?: number | null;
-  }) => {
-    const filtered = excludeId ? accounts.filter(a => a.id !== excludeId) : accounts;
-    return (
-      <View style={{ marginBottom: 20 }}>
-        <Text style={[Typography.label, { color: colors.textSecondary, marginBottom: 10 }]}>
-          {label}
-        </Text>
+  return (
+    <View style={{ marginBottom: 20 }}>
+      <Text style={[Typography.label, { color: colors.textSecondary, marginBottom: 10 }]}>
+        {label}
+      </Text>
+      {filtered.length === 0 ? (
+        <View style={[styles.emptyHintBox, { backgroundColor: colors.surface, borderColor: colors.borderLight }]}>
+          <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
+            {emptyHint}
+          </Text>
+        </View>
+      ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-          {filtered.map(acc => {
+          {filtered.map((acc) => {
             const isSelected = acc.id === selectedId;
             return (
               <TouchableOpacity
@@ -104,14 +66,14 @@ export default function AccountTransferScreen() {
                     backgroundColor: isSelected ? acc.color + '20' : colors.surface,
                     borderColor: isSelected ? acc.color : colors.borderLight,
                     borderWidth: isSelected ? 2 : 1,
-                  }
+                  },
                 ]}
                 onPress={() => onSelect(acc.id)}
                 activeOpacity={0.7}
               >
                 <View style={[styles.accountIconWrap, { backgroundColor: acc.color + '20' }]}>
                   <MaterialCommunityIcons
-                    name={getAccountIcon(acc.type) as any}
+                    name={(acc.icon as any) || 'wallet'}
                     size={22}
                     color={acc.color}
                   />
@@ -126,29 +88,106 @@ export default function AccountTransferScreen() {
             );
           })}
         </ScrollView>
-      </View>
-    );
+      )}
+    </View>
+  );
+});
+
+export default function AccountTransferScreen() {
+  const { colors } = useTheme();
+  const navigation = useNavigation();
+  const { t } = useTranslation();
+  const { accounts, refreshAccounts } = useAccounts();
+  const { formatCurrency, currency } = useCurrency();
+
+  const [fromAccountId, setFromAccountId] = useState<number | null>(null);
+  const [toAccountId, setToAccountId] = useState<number | null>(null);
+  const [amount, setAmount] = useState('');
+  const [isTransferring, setIsTransferring] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
+
+  const formatLocale = currency.groupSeparator === ',' ? 'en-US' : 'id-ID';
+  const displayAmount = useMemo(() => {
+    if (!amount) return '';
+    const [intPart, decPart] = amount.split('.');
+    const formattedInt = intPart ? new Intl.NumberFormat(formatLocale).format(Number(intPart)) : '0';
+    return decPart !== undefined ? `${formattedInt}${currency.decimalSeparator}${decPart}` : formattedInt;
+  }, [amount, formatLocale, currency.decimalSeparator]);
+
+  const fromAccount = accounts.find((a) => a.id === fromAccountId) || null;
+  const toAccount = accounts.find((a) => a.id === toAccountId) || null;
+
+  const handleSelectFrom = (id: number) => {
+    setFromAccountId(id);
+    if (toAccountId === id) {
+      setToAccountId(null);
+    }
+  };
+
+  const handleAmountChange = (val: string) => {
+    const sep = currency.decimalSeparator;
+    const grp = currency.groupSeparator;
+    let cleaned = grp ? val.split(grp).join('') : val;
+    if (sep && sep !== '.') {
+      cleaned = cleaned.replace(sep, '.');
+    }
+    cleaned = cleaned.replace(/[^0-9.]/g, '');
+    const firstDot = cleaned.indexOf('.');
+    if (firstDot !== -1) {
+      cleaned = cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+    }
+    setAmount(cleaned);
+  };
+
+  const handleTransfer = async () => {
+    if (!fromAccountId || !toAccountId) {
+      Alert.alert(t('common.error'), !fromAccountId ? t('transfer.selectFromAccount') : t('transfer.selectToAccount'));
+      return;
+    }
+    if (fromAccountId === toAccountId) {
+      Alert.alert(t('common.error'), t('transfer.sameAccountError'));
+      return;
+    }
+    const numAmount = parseFloat(amount);
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      Alert.alert(t('common.error'), t('transfer.enterAmount'));
+      return;
+    }
+    if (fromAccount && numAmount > fromAccount.balance) {
+      Alert.alert(t('common.error'), t('transfer.insufficientBalance'));
+      return;
+    }
+
+    setIsTransferring(true);
+    try {
+      await transactionRepo.transfer(fromAccountId, toAccountId, numAmount);
+      await refreshAccounts();
+      navigation.goBack();
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.message || t('common.error'));
+    } finally {
+      setIsTransferring(false);
+    }
   };
 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
+        behavior="padding"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 80}
         style={{ flex: 1 }}
       >
-        <ScrollView 
-          contentContainerStyle={styles.scrollContent} 
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets={true}
         >
-
           {/* Transfer Illustration */}
           <View style={styles.illustrationRow}>
             <View style={[styles.illustrationCircle, { backgroundColor: fromAccount ? fromAccount.color + '20' : colors.chipBackground }]}>
               <MaterialCommunityIcons
-                name={fromAccount ? getAccountIcon(fromAccount.type) as any : 'wallet-outline'}
+                name={(fromAccount?.icon as any) || 'wallet-outline'}
                 size={28}
                 color={fromAccount ? fromAccount.color : colors.textLight}
               />
@@ -158,7 +197,7 @@ export default function AccountTransferScreen() {
             </View>
             <View style={[styles.illustrationCircle, { backgroundColor: toAccount ? toAccount.color + '20' : colors.chipBackground }]}>
               <MaterialCommunityIcons
-                name={toAccount ? getAccountIcon(toAccount.type) as any : 'wallet-outline'}
+                name={(toAccount?.icon as any) || 'wallet-outline'}
                 size={28}
                 color={toAccount ? toAccount.color : colors.textLight}
               />
@@ -168,8 +207,12 @@ export default function AccountTransferScreen() {
           {/* From Account */}
           <AccountSelector
             label={t('transfer.fromAccount')}
+            accounts={accounts}
             selectedId={fromAccountId}
-            onSelect={setFromAccountId}
+            onSelect={handleSelectFrom}
+            emptyHint={t('accounts.emptyAccounts')}
+            formatCurrency={formatCurrency}
+            colors={colors}
           />
 
           {/* Available Balance Info */}
@@ -187,9 +230,13 @@ export default function AccountTransferScreen() {
           {/* To Account */}
           <AccountSelector
             label={t('transfer.toAccount')}
+            accounts={accounts}
             selectedId={toAccountId}
             onSelect={setToAccountId}
             excludeId={fromAccountId}
+            emptyHint={t('accounts.singleAccountTransferHint')}
+            formatCurrency={formatCurrency}
+            colors={colors}
           />
 
           {/* Amount Input */}
@@ -198,20 +245,19 @@ export default function AccountTransferScreen() {
               {t('transfer.amount')}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 20 }}>
-              <Text style={{ fontSize: 24, fontWeight: '700', color: colors.primary, marginRight: 8, marginTop: 4 }}>Rp</Text>
+              <Text style={{ fontSize: 24, fontWeight: '700', color: colors.primary, marginRight: 8, marginTop: 4 }}>
+                {currency.symbol}
+              </Text>
               <TextInput
-                style={[styles.amountInput, {
-                  color: colors.primary,
-                }]}
+                style={[styles.amountInput, { color: colors.primary }]}
                 value={displayAmount}
-                onChangeText={(val) => setAmount(val.replace(/[^0-9]/g, ''))}
+                onChangeText={handleAmountChange}
                 placeholder="0"
                 placeholderTextColor={colors.textLight}
                 keyboardType="numeric"
-                maxLength={13}
               />
-              <TouchableOpacity 
-                style={styles.calcButton} 
+              <TouchableOpacity
+                style={styles.calcButton}
                 onPress={() => setShowCalculator(true)}
               >
                 <MaterialCommunityIcons name="calculator" size={28} color={colors.primary} />
@@ -241,11 +287,10 @@ export default function AccountTransferScreen() {
               </>
             )}
           </TouchableOpacity>
-
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <CalculatorModal 
+      <CalculatorModal
         visible={showCalculator}
         onClose={() => setShowCalculator(false)}
         onSubmit={(val) => setAmount(val.toString())}
@@ -279,6 +324,12 @@ const styles = StyleSheet.create({
   },
   arrowContainer: {
     marginHorizontal: 20,
+  },
+  emptyHintBox: {
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
   },
   accountCard: {
     width: 120,

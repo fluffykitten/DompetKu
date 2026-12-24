@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { formatCurrencyWithSetting } from '../utils/formatCurrency';
 
@@ -38,7 +38,10 @@ export const CurrencyProvider = ({ children }: { children: ReactNode }) => {
       try {
         const saved = await AsyncStorage.getItem(CURRENCY_STORAGE_KEY);
         if (saved) {
-          setCurrencyState(JSON.parse(saved));
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object') {
+            setCurrencyState({ ...defaultCurrency, ...parsed });
+          }
         }
       } catch (e) {
         console.warn('Failed to load currency setting', e);
@@ -47,14 +50,14 @@ export const CurrencyProvider = ({ children }: { children: ReactNode }) => {
     loadCurrency();
   }, []);
 
-  const setCurrency = async (c: CurrencySetting) => {
+  const setCurrency = useCallback(async (c: CurrencySetting) => {
     try {
       await AsyncStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(c));
       setCurrencyState(c);
     } catch (e) {
       console.warn('Failed to save currency setting', e);
     }
-  };
+  }, []);
 
   const formatCurrency = useCallback(
     (amount: number) => {
@@ -63,8 +66,13 @@ export const CurrencyProvider = ({ children }: { children: ReactNode }) => {
     [currency]
   );
 
+  const value = useMemo(
+    () => ({ currency, setCurrency, formatCurrency }),
+    [currency, setCurrency, formatCurrency]
+  );
+
   return (
-    <CurrencyContext.Provider value={{ currency, setCurrency, formatCurrency }}>
+    <CurrencyContext.Provider value={value}>
       {children}
     </CurrencyContext.Provider>
   );

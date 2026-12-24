@@ -15,17 +15,17 @@ import { resetAllData } from '../database/migrations';
 import { exportToExcel } from '../utils/exportUtils';
 import { backupData, restoreData } from '../utils/backupUtils';
 import { useTranslation } from 'react-i18next';
-import { useCurrency, CurrencySetting, defaultCurrency } from '../context/CurrencyContext';
+import { useCurrency, CurrencySetting } from '../context/CurrencyContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { SECURITY_STORAGE_KEY } from '../components/SecurityWrapper';
+import { LANGUAGE_KEY } from '../i18n';
 import Constants from 'expo-constants';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 // Storage keys
 const PROFILE_NAME_KEY = '@dompetku_profile_name';
-const LANGUAGE_KEY = '@dompetku_language';
 const AVATAR_COLOR_KEY = '@dompetku_avatar_color';
 
 const AVATAR_COLORS = [
@@ -106,7 +106,7 @@ export default function SettingsScreen() {
   const [editColor, setEditColor] = useState('');
 
   // Language & Currency
-  const [language, setLanguage] = useState('id');
+  const [language, setLanguage] = useState(i18n.language || 'id');
   const [showLanguageModal, setShowLanguageModal] = useState(false);
   
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
@@ -141,7 +141,7 @@ export default function SettingsScreen() {
   const handleSaveProfile = async () => {
     const trimmed = editName.trim();
     if (!trimmed) {
-      Alert.alert(t('common.error'), t('common.error')); // simplify alert
+      Alert.alert(t('common.error'), t('settings.namePlaceholder'));
       return;
     }
     const finalColor = editColor || colors.primary;
@@ -154,27 +154,29 @@ export default function SettingsScreen() {
       setAvatarColor(finalColor);
       setShowProfileModal(false);
     } catch (e) {
-      Alert.alert(t('common.error'), t('common.error'));
+      Alert.alert(t('common.error'), t('settings.profileSaveError'));
     }
   };
 
   const getInitials = (name: string) => {
-    const parts = name.trim().split(/\s+/);
+    const clean = name.trim();
+    if (!clean) return 'U';
+    const parts = clean.split(/\s+/);
     if (parts.length >= 2) {
       return (parts[0][0] + parts[1][0]).toUpperCase();
     }
-    return name.slice(0, 2).toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
   };
 
   // ── Language ─────────────────────────────────
   const handleSelectLanguage = async (code: string) => {
     try {
       await AsyncStorage.setItem(LANGUAGE_KEY, code);
-      i18n.changeLanguage(code);
+      await i18n.changeLanguage(code);
       setLanguage(code);
       setShowLanguageModal(false);
-    } catch (e) {
-      Alert.alert(t('common.error'), t('common.error'));
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
     }
   };
 
@@ -185,11 +187,24 @@ export default function SettingsScreen() {
   };
 
   const handleSaveCustomCurrency = async () => {
-    if (!customForm.symbol.trim()) {
-      Alert.alert(t('common.error'), t('common.error'));
+    const trimmedSymbol = customForm.symbol.trim();
+    const trimmedGroup = customForm.groupSeparator.trim();
+    const trimmedDecimal = customForm.decimalSeparator.trim();
+    if (!trimmedSymbol) {
+      Alert.alert(t('common.error'), t('settings.symbol'));
       return;
     }
-    await setCurrency(customForm);
+    if (!trimmedGroup || !trimmedDecimal || trimmedGroup === trimmedDecimal) {
+      Alert.alert(t('common.error'), t('settings.invalidCurrencySeparators'));
+      return;
+    }
+    await setCurrency({
+      ...customForm,
+      symbol: trimmedSymbol,
+      code: trimmedSymbol.toUpperCase(),
+      groupSeparator: trimmedGroup,
+      decimalSeparator: trimmedDecimal,
+    });
     setShowCurrencyModal(false);
     setIsCustomMode(false);
   };
@@ -199,9 +214,16 @@ export default function SettingsScreen() {
     try {
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-      
+
       if (value && (!hasHardware || !isEnrolled)) {
         Alert.alert(t('common.error'), t('security.noBiometric'));
+        return;
+      }
+
+      // Allow disabling if biometrics/screen lock are no longer available on the device
+      if (!value && (!hasHardware || !isEnrolled)) {
+        setAppLockEnabled(false);
+        await AsyncStorage.setItem(SECURITY_STORAGE_KEY, 'false');
         return;
       }
 
@@ -214,32 +236,46 @@ export default function SettingsScreen() {
         setAppLockEnabled(value);
         await AsyncStorage.setItem(SECURITY_STORAGE_KEY, value ? 'true' : 'false');
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      Alert.alert(t('common.error'), t('common.error'));
+      Alert.alert(t('common.error'), e?.message || t('settings.appLockDisableError'));
     }
   };
 
   // ── Data ─────────────────────────────────────
   const handleExportData = async () => {
     setIsExporting(true);
-    await exportToExcel();
-    setIsExporting(false);
+    try {
+      await exportToExcel();
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handleBackup = async () => {
     setIsBacking(true);
-    await backupData();
-    setIsBacking(false);
+    try {
+      await backupData();
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setIsBacking(false);
+    }
   };
 
   const handleRestore = async () => {
     setIsRestoring(true);
-    const success = await restoreData();
-    setIsRestoring(false);
-    if (success) {
-      // Reload settings after restore
-      await loadSettings();
+    try {
+      const success = await restoreData();
+      if (success) {
+        await loadSettings();
+      }
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setIsRestoring(false);
     }
   };
 
@@ -265,30 +301,45 @@ export default function SettingsScreen() {
     setIsResetting(true);
     try {
       await resetAllData();
+      await Promise.all([
+        AsyncStorage.removeItem(PROFILE_NAME_KEY),
+        AsyncStorage.removeItem(AVATAR_COLOR_KEY),
+        AsyncStorage.removeItem(SECURITY_STORAGE_KEY),
+      ]);
+      setProfileName('User DompetKu');
+      setAvatarColor('');
+      setAppLockEnabled(false);
       setResetModalVisible(false);
-      Alert.alert(t('common.success'), t('common.success'));
+      Alert.alert(t('common.success'), t('settings.resetSuccess'));
     } catch (err: any) {
-      Alert.alert(t('common.error'), err.message || t('common.error'));
+      Alert.alert(t('common.error'), err?.message || t('common.error'));
     } finally {
       setIsResetting(false);
     }
   };
 
-  // ── Reusable Components ──────────────────────
-  const SectionHeader = ({ title }: { title: string }) => (
+  const currentLang = LANGUAGES.find(l => l.code === language);
+
+  const renderSectionHeader = (title: string) => (
     <Text style={[styles.sectionTitle, Typography.h5, { color: colors.primary }]}>
       {title}
     </Text>
   );
 
-  const SettingItem = ({ 
-    icon, 
-    title, 
-    subtitle, 
-    onPress, 
-    rightElement 
-  }: any) => (
-    <TouchableOpacity 
+  const renderSettingItem = ({
+    icon,
+    title,
+    subtitle,
+    onPress,
+    rightElement,
+  }: {
+    icon: any;
+    title: string;
+    subtitle?: string;
+    onPress?: () => void;
+    rightElement?: React.ReactNode;
+  }) => (
+    <TouchableOpacity
       style={[styles.settingItem, { borderBottomColor: colors.borderLight }]}
       onPress={onPress}
       disabled={!onPress}
@@ -305,8 +356,6 @@ export default function SettingsScreen() {
       )}
     </TouchableOpacity>
   );
-
-  const currentLang = LANGUAGES.find(l => l.code === language);
 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
@@ -334,122 +383,129 @@ export default function SettingsScreen() {
 
         {/* General Settings */}
         <View style={styles.section}>
-          <SectionHeader title={t('settings.general')} />
+          {renderSectionHeader(t('settings.general'))}
           
-          <SettingItem 
-            icon="wallet" 
-            title={t('navigation.accounts')} 
-            subtitle={t('settings.manageAccounts')}
-            onPress={() => navigation.navigate('Accounts')}
-          />
+          {renderSettingItem({
+            icon: "wallet",
+            title: t('navigation.accounts'),
+            subtitle: t('settings.manageAccounts'),
+            onPress: () => navigation.navigate('Accounts'),
+          })}
           
-          <SettingItem 
-            icon="shape" 
-            title={t('navigation.categories')} 
-            subtitle={t('settings.manageCategories')}
-            onPress={() => navigation.navigate('Categories')}
-          />
+          {renderSettingItem({
+            icon: "shape",
+            title: t('navigation.categories'),
+            subtitle: t('settings.manageCategories'),
+            onPress: () => navigation.navigate('Categories'),
+          })}
         </View>
 
         {/* Preferences */}
         <View style={styles.section}>
-          <SectionHeader title={t('settings.preferences')} />
+          {renderSectionHeader(t('settings.preferences'))}
           
-          <SettingItem 
-            icon="theme-light-dark" 
-            title={t('settings.darkMode')} 
-            subtitle={t('settings.darkModeDesc')}
-            rightElement={
+          {renderSettingItem({
+            icon: "theme-light-dark",
+            title: t('settings.darkMode'),
+            subtitle: t('settings.darkModeDesc'),
+            rightElement: (
               <Switch 
                 value={isDarkMode} 
                 onValueChange={toggleTheme}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={isDarkMode ? colors.primary : '#f4f3f4'}
               />
-            }
-          />
+            ),
+          })}
 
-          <SettingItem 
-            icon="translate" 
-            title={t('settings.language')} 
-            subtitle={currentLang ? `${currentLang.flag} ${currentLang.label}` : 'Bahasa Indonesia'}
-            onPress={() => setShowLanguageModal(true)}
-          />
+          {renderSettingItem({
+            icon: "translate",
+            title: t('settings.language'),
+            subtitle: currentLang ? `${currentLang.flag} ${currentLang.label}` : 'Bahasa Indonesia',
+            onPress: () => setShowLanguageModal(true),
+          })}
           
-          <SettingItem 
-            icon="currency-usd" 
-            title={t('settings.mainCurrency')} 
-            subtitle={`${currency.code} (${currency.symbol})`}
-            onPress={() => setShowCurrencyModal(true)}
-          />
+          {renderSettingItem({
+            icon: "currency-usd",
+            title: t('settings.mainCurrency'),
+            subtitle: `${currency.code} (${currency.symbol})`,
+            onPress: () => setShowCurrencyModal(true),
+          })}
 
-          <SettingItem 
-            icon="widgets" 
-            title={t('widget.menuTitle')} 
-            subtitle={t('widget.menuSubtitle')}
-            onPress={() => navigation.navigate('WidgetSettings')}
-          />
+          {renderSettingItem({
+            icon: "widgets",
+            title: t('widget.menuTitle'),
+            subtitle: t('widget.menuSubtitle'),
+            onPress: () => navigation.navigate('WidgetSettings'),
+          })}
+
+          {renderSettingItem({
+            icon: "bell-ring-outline",
+            title: t('autoSync.menuTitle'),
+            subtitle: t('autoSync.menuSubtitle'),
+            onPress: () => navigation.navigate('AutoSyncSettings'),
+          })}
         </View>
 
         {/* Security */}
         <View style={styles.section}>
-          <SectionHeader title={t('settings.security')} />
+          {renderSectionHeader(t('settings.security'))}
           
-          <SettingItem 
-            icon="shield-lock-outline" 
-            title={t('settings.appLock')} 
-            subtitle={t('settings.appLockDesc')}
-            rightElement={
+          {renderSettingItem({
+            icon: "shield-lock-outline",
+            title: t('settings.appLock'),
+            subtitle: t('settings.appLockDesc'),
+            rightElement: (
               <Switch 
                 value={appLockEnabled} 
                 onValueChange={handleToggleAppLock}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={appLockEnabled ? colors.primary : '#f4f3f4'}
               />
-            }
-          />
+            ),
+          })}
         </View>
 
         {/* Backup & Restore */}
         <View style={styles.section}>
-          <SectionHeader title={t('settings.backupRestore')} />   
+          {renderSectionHeader(t('settings.backupRestore'))}   
 
-          <SettingItem 
-            icon="cloud-upload-outline" 
-            title={isBacking ? t('settings.backingUp') : t('settings.backupData')}
-            subtitle={t('settings.backupDataDesc')}
-            onPress={isBacking ? undefined : handleBackup}
-            rightElement={isBacking ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
-          />
+          {renderSettingItem({
+            icon: "cloud-upload-outline",
+            title: isBacking ? t('settings.backingUp') : t('settings.backupData'),
+            subtitle: t('settings.backupDataDesc'),
+            onPress: isBacking ? undefined : handleBackup,
+            rightElement: isBacking ? <ActivityIndicator size="small" color={colors.primary} /> : undefined,
+          })}
 
-          <SettingItem 
-            icon="cloud-download-outline" 
-            title={isRestoring ? t('settings.restoring') : t('settings.restoreData')}
-            subtitle={t('settings.restoreDataDesc')}
-            onPress={isRestoring ? undefined : handleRestore}
-            rightElement={isRestoring ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
-          />
+          {renderSettingItem({
+            icon: "cloud-download-outline",
+            title: isRestoring ? t('settings.restoring') : t('settings.restoreData'),
+            subtitle: t('settings.restoreDataDesc'),
+            onPress: isRestoring ? undefined : handleRestore,
+            rightElement: isRestoring ? <ActivityIndicator size="small" color={colors.primary} /> : undefined,
+          })}
         </View>
 
         {/* Data & Privacy */}
         <View style={styles.section}>
-          <SectionHeader title={t('settings.dataPrivacy')} />
+          {renderSectionHeader(t('settings.dataPrivacy'))}
           
-          <SettingItem 
-            icon="export" 
-            title={isExporting ? t('settings.exporting') : t('settings.exportData')}
-            subtitle={t('settings.exportDesc')}
-            onPress={isExporting ? undefined : handleExportData}
-            rightElement={isExporting ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
-          />
+          {renderSettingItem({
+            icon: "export",
+            title: isExporting ? t('settings.exporting') : t('settings.exportData'),
+            subtitle: t('settings.exportDesc'),
+            onPress: isExporting ? undefined : handleExportData,
+            rightElement: isExporting ? <ActivityIndicator size="small" color={colors.primary} /> : undefined,
+          })}
           
-          <SettingItem 
-            icon="delete-empty" 
-            title={isResetting ? t('settings.resetting') : t('settings.resetAll')}
-            subtitle={t('settings.resetDesc')}
-            onPress={isResetting ? undefined : handleResetData}
-            rightElement={isResetting ? <ActivityIndicator size="small" color={colors.danger} /> : undefined}
-          />
+          {renderSettingItem({
+            icon: "delete-empty",
+            title: isResetting ? t('settings.resetting') : t('settings.resetAll'),
+            subtitle: t('settings.resetDesc'),
+            onPress: isResetting ? undefined : handleResetData,
+            rightElement: isResetting ? <ActivityIndicator size="small" color={colors.danger} /> : undefined,
+          })}
         </View>
 
         {/* App Info */}
@@ -486,7 +542,7 @@ export default function SettingsScreen() {
             </View>
 
             <Text style={[Typography.label, { color: colors.textSecondary, marginBottom: 6, alignSelf: 'flex-start' }]}>
-              Nama
+              {t('settings.nameLabel')}
             </Text>
             <TextInput
               style={[styles.input, { 
@@ -497,13 +553,13 @@ export default function SettingsScreen() {
               }]}
               value={editName}
               onChangeText={setEditName}
-              placeholder="Masukkan nama Anda"
+              placeholder={t('settings.namePlaceholder')}
               placeholderTextColor={colors.textLight}
               maxLength={30}
             />
 
             <Text style={[Typography.label, { color: colors.textSecondary, marginBottom: 12, alignSelf: 'flex-start' }]}>
-              Warna Avatar
+              {t('settings.avatarColor')}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 24, justifyContent: 'center' }}>
               {[colors.primary, ...AVATAR_COLORS.filter(c => c !== colors.primary)].slice(0, 10).map(color => (
@@ -633,14 +689,14 @@ export default function SettingsScreen() {
                   }}
                 >
                   <Text style={[Typography.body, { color: colors.primary, flex: 1 }]}>
-                    Custom Currency...
+                    {t('settings.customCurrencyTitle')}
                   </Text>
                   <MaterialCommunityIcons name="pencil" size={20} color={colors.primary} />
                 </TouchableOpacity>
               </ScrollView>
             ) : (
               <View style={{ width: '100%' }}>
-                <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>Symbol</Text>
+                <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>{t('settings.symbol')}</Text>
                 <TextInput
                   style={[styles.input, { color: colors.text, borderColor: colors.border }]}
                   value={customForm.symbol}
@@ -649,21 +705,21 @@ export default function SettingsScreen() {
                   placeholderTextColor={colors.textLight}
                 />
                 
-                <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>Position</Text>
+                <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>{t('settings.position')}</Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
                   <TouchableOpacity 
                     style={[styles.modalButton, { flex: 1, backgroundColor: customForm.position === 'left' ? colors.primary : colors.chipBackground }]}
                     onPress={() => setCustomForm(p => ({ ...p, position: 'left' }))}
-                  ><Text style={{ color: customForm.position === 'left' ? '#fff' : colors.text }}>Left ({customForm.symbol} 100)</Text></TouchableOpacity>
+                  ><Text style={{ color: customForm.position === 'left' ? '#fff' : colors.text }}>{t('settings.positionLeft')}</Text></TouchableOpacity>
                   <TouchableOpacity 
                     style={[styles.modalButton, { flex: 1, backgroundColor: customForm.position === 'right' ? colors.primary : colors.chipBackground }]}
                     onPress={() => setCustomForm(p => ({ ...p, position: 'right' }))}
-                  ><Text style={{ color: customForm.position === 'right' ? '#fff' : colors.text }}>Right (100 {customForm.symbol})</Text></TouchableOpacity>
+                  ><Text style={{ color: customForm.position === 'right' ? '#fff' : colors.text }}>{t('settings.positionRight')}</Text></TouchableOpacity>
                 </View>
 
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>Group Separator</Text>
+                    <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>{t('settings.groupSeparator')}</Text>
                     <TextInput
                       style={[styles.input, { color: colors.text, borderColor: colors.border }]}
                       value={customForm.groupSeparator}
@@ -672,7 +728,7 @@ export default function SettingsScreen() {
                     />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>Decimal Symbol</Text>
+                    <Text style={{ color: colors.textSecondary, marginBottom: 4 }}>{t('settings.decimalSeparator')}</Text>
                     <TextInput
                       style={[styles.input, { color: colors.text, borderColor: colors.border }]}
                       value={customForm.decimalSeparator}

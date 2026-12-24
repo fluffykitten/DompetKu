@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  RefreshControl, Dimensions, Alert, Image, Linking, Modal
+  RefreshControl, Dimensions, Alert, Image, Linking, Modal, AppState
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
@@ -15,7 +15,6 @@ import { useTransactions } from '../hooks/useTransactions';
 import { useAccounts } from '../hooks/useAccounts';
 import { fetchAll } from '../database/db';
 import { QuickButton, Transaction } from '../types';
-import { formatCurrency as legacyFormatCurrency } from '../utils/formatCurrency';
 import { useCurrency } from '../context/CurrencyContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -26,6 +25,11 @@ import BudgetProgressBar from '../components/BudgetProgressBar';
 import TransactionOptionsModal from '../components/TransactionOptionsModal';
 import { useBudgets } from '../hooks/useBudgets';
 import { useTranslation } from 'react-i18next';
+import { pendingTransactionRepo } from '../database/repositories/pendingTransactionRepo';
+import {
+  syncPendingNotifications,
+  subscribeToRealtimeNotifications,
+} from '../services/notificationSyncService';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -44,84 +48,135 @@ export default function DashboardScreen() {
   const [monthlyExpense, setMonthlyExpense] = useState(0);
 
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
-  const [profileName, setProfileName] = useState('User');
+  const [profileName, setProfileName] = useState('');
   const [greeting, setGreeting] = useState('');
   const [devModalVisible, setDevModalVisible] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const isFirstFocusRef = useRef(true);
 
   const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
 
-  const now = new Date();
-  const currentMonth = now.getMonth() + 1;
-  const currentYear = now.getFullYear();
+  const [currentMonth, setCurrentMonth] = useState(() => new Date().getMonth() + 1);
+  const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear());
 
-  const { budgets, totalBudget, totalSpent, refreshBudgets } = useBudgets(currentMonth, currentYear);
+  const { budgets, refreshBudgets } = useBudgets(currentMonth, currentYear);
 
-  const loadData = async () => {
-    // Load monthly summaries
-    const income = await getMonthlyTotal('income', currentMonth, currentYear);
-    const expense = await getMonthlyTotal('expense', currentMonth, currentYear);
-    setMonthlyIncome(income);
-    setMonthlyExpense(expense);
+  const syncDateRollover = useCallback(() => {
+    const today = new Date();
+    const m = today.getMonth() + 1;
+    const y = today.getFullYear();
+    setCurrentMonth((prev) => (prev === m ? prev : m));
+    setCurrentYear((prev) => (prev === y ? prev : y));
+    return { m, y };
+  }, []);
 
-    // Load quick buttons
-    const buttons = await fetchAll<QuickButton>(`
-      SELECT qb.*, c.name as category_name
-      FROM quick_buttons qb
-      JOIN categories c ON qb.category_id = c.id
-      ORDER BY qb.sort_order ASC
-    `);
-    setQuickButtons(buttons);
-  };
+  const loadData = useCallback(async (m: number = currentMonth, y: number = currentYear) => {
+    try {
+      const [income, expense, buttons] = await Promise.all([
+        getMonthlyTotal('income', m, y),
+        getMonthlyTotal('expense', m, y),
+        fetchAll<QuickButton>(`
+          SELECT qb.*, c.name as category_name
+          FROM quick_buttons qb
+          JOIN categories c ON qb.category_id = c.id
+          ORDER BY qb.sort_order ASC
+        `),
+      ]);
+      setMonthlyIncome(income);
+      setMonthlyExpense(expense);
+      setQuickButtons(buttons);
+
+      await syncPendingNotifications();
+      const count = await pendingTransactionRepo.getPendingCount();
+      setPendingCount(count);
+    } catch (e) {
+      console.warn('Dashboard loadData error:', e);
+    }
+  }, [currentMonth, currentYear, getMonthlyTotal]);
 
   const locale = i18n.language === 'id' ? 'id-ID' : 'en-US';
-  const currentMonthName = new Date().toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+  const currentMonthName = new Date(currentYear, currentMonth - 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
 
-  const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
     try {
       const name = await AsyncStorage.getItem('@dompetku_profile_name');
-      if (name) setProfileName(name);
+      setProfileName(name && name.trim() ? name.trim() : t('dashboard.defaultUser'));
 
       const hour = new Date().getHours();
-      if (hour < 11) setGreeting(i18n.language === 'id' ? 'Selamat Pagi,' : 'Good Morning,');
-      else if (hour < 15) setGreeting(i18n.language === 'id' ? 'Selamat Siang,' : 'Good Afternoon,');
-      else if (hour < 18) setGreeting(i18n.language === 'id' ? 'Selamat Sore,' : 'Good Evening,');
-      else setGreeting(i18n.language === 'id' ? 'Selamat Malam,' : 'Good Night,');
-    } catch (e) { }
-  };
+      if (hour < 11) setGreeting(t('dashboard.goodMorning'));
+      else if (hour < 15) setGreeting(t('dashboard.goodAfternoon'));
+      else if (hour < 18) setGreeting(t('dashboard.goodEvening'));
+      else setGreeting(t('dashboard.goodNight'));
+    } catch (e) {
+      console.warn('Dashboard loadProfile error:', e);
+    }
+  }, [t]);
+
+  // Refresh whenever the screen gains focus (skip redundant hook refreshes on initial mount)
+  useFocusEffect(
+    useCallback(() => {
+      const { m, y } = syncDateRollover();
+      loadProfile();
+      loadData(m, y);
+      if (isFirstFocusRef.current) {
+        isFirstFocusRef.current = false;
+      } else {
+        refreshAccounts();
+        refreshTransactions();
+        refreshBudgets();
+      }
+    }, [syncDateRollover, loadProfile, loadData, refreshAccounts, refreshTransactions, refreshBudgets])
+  );
 
   useEffect(() => {
-    // Initial load
-    refreshAccounts();
-    refreshTransactions();
-    loadData();
-    loadProfile();
-
-    // Add focus listener to refresh data when returning to tab
-    const unsubscribe = navigation.addListener('focus', () => {
-      refreshAccounts();
-      refreshTransactions();
-      refreshBudgets();
-      loadData();
-      loadProfile();
+    const appStateSub = AppState.addEventListener('change', async (nextState) => {
+      if (nextState === 'active') {
+        try {
+          await syncPendingNotifications();
+          const count = await pendingTransactionRepo.getPendingCount();
+          setPendingCount(count);
+        } catch (e) {
+          console.warn('AppState pending sync error:', e);
+        }
+      }
     });
 
-    return unsubscribe;
-  }, [navigation]);
+    const unsubRealtime = subscribeToRealtimeNotifications(async () => {
+      try {
+        const count = await pendingTransactionRepo.getPendingCount();
+        setPendingCount(count);
+      } catch (e) {
+        console.warn('Realtime pending count error:', e);
+      }
+    });
+
+    return () => {
+      appStateSub.remove();
+      unsubRealtime();
+    };
+  }, []);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([
-      refreshAccounts(),
-      refreshTransactions(),
-      refreshBudgets(),
-      loadData()
-    ]);
-    setRefreshing(false);
+    try {
+      const { m, y } = syncDateRollover();
+      await Promise.all([
+        refreshAccounts(),
+        refreshTransactions(),
+        refreshBudgets(),
+        loadData(m, y),
+        loadProfile(),
+      ]);
+    } catch (e) {
+      console.warn('Dashboard refresh error:', e);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const navigateAddTransaction = (type: 'income' | 'expense') => {
     navigation.navigate('AddTransaction', {
-      transaction: { type } as any // Pass partial to pre-fill type
+      transaction: { type },
     });
   };
 
@@ -131,8 +186,7 @@ export default function DashboardScreen() {
         type: button.type,
         amount: button.amount,
         category_id: button.category_id,
-        // Let the form handle auto-selection of default account
-      } as any
+      },
     });
   };
 
@@ -146,11 +200,16 @@ export default function DashboardScreen() {
           text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
-            await deleteTransaction(transaction.id);
-            refreshAccounts();
-            refreshTransactions();
-            refreshBudgets();
-            loadData();
+            try {
+              await deleteTransaction(transaction.id);
+              await Promise.all([
+                refreshAccounts(),
+                refreshBudgets(),
+                loadData(),
+              ]);
+            } catch (e: any) {
+              Alert.alert(t('common.error'), e?.message || t('common.error'));
+            }
           }
         }
       ]
@@ -251,6 +310,60 @@ export default function DashboardScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Pending Auto-Sync Transactions Banner */}
+        {pendingCount > 0 && (
+          <View style={{ paddingHorizontal: 20, marginBottom: 20 }}>
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                padding: 14,
+                borderRadius: 16,
+                backgroundColor: colors.primary + '14',
+                borderWidth: 1,
+                borderColor: colors.primary + '40',
+              }}
+              onPress={() => navigation.navigate('PendingTransactions')}
+              activeOpacity={0.8}
+            >
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  backgroundColor: colors.primary,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}
+              >
+                <MaterialCommunityIcons name="bell-ring-outline" size={20} color="#fff" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[Typography.bodySmall, { color: colors.text, fontWeight: '700' }]}>
+                  {t('autoSync.bannerTitle', { count: pendingCount })}
+                </Text>
+                <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+                  {t('autoSync.bannerSubtitle')}
+                </Text>
+              </View>
+              <View
+                style={{
+                  backgroundColor: colors.primary,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                  marginLeft: 8,
+                }}
+              >
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>
+                  {t('autoSync.bannerAction')}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Account Strip Summary */}
         <View style={styles.accountsSection}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.accountsList}>
@@ -302,7 +415,7 @@ export default function DashboardScreen() {
             </View>
 
             <View style={[styles.listContainer, { backgroundColor: colors.surface, paddingHorizontal: 16, paddingTop: 16 }]}>
-              {budgets.slice(0, 3).map((budget, index) => (
+              {budgets.slice(0, 3).map((budget) => (
                 <TouchableOpacity
                   key={budget.id}
                   style={{ marginBottom: 16 }}
@@ -416,7 +529,7 @@ export default function DashboardScreen() {
               style={[styles.devCloseBtn, { backgroundColor: colors.borderLight || '#f0f0f0' }]}
               onPress={() => setDevModalVisible(false)}
             >
-              <Text style={[Typography.button, { color: colors.text }]}>{t('common.close') || 'Tutup'}</Text>
+              <Text style={[Typography.button, { color: colors.text }]}>{t('common.close')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -444,19 +557,6 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   monthText: {},
-  appNameContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  appName: {
-    fontSize: 16,
-    fontWeight: '800',
-    marginLeft: 6,
-    letterSpacing: 0.5,
-  },
   actionRow: {
     flexDirection: 'row',
     paddingHorizontal: 20,
@@ -515,11 +615,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sectionTitle: {},
-  gridContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
   listContainer: {
     borderRadius: 16,
     overflow: 'hidden',
@@ -541,17 +636,6 @@ const styles = StyleSheet.create({
   emptyStateText: {
     marginTop: 10,
     fontSize: 14,
-  },
-  budgetWidget: {
-    marginHorizontal: 20,
-    marginBottom: 20,
-    padding: 16,
-    borderRadius: 16,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
   },
   budgetCategoryIcon: {
     width: 28,

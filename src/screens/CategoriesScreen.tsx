@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { 
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
-  Modal, TextInput, KeyboardAvoidingView, Platform, Alert 
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity, ScrollView,
+  Modal, TextInput, KeyboardAvoidingView, Platform, Alert
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -48,6 +48,10 @@ export default function CategoriesScreen() {
   };
 
   const handleOpenEdit = (category: any) => {
+    if (category.is_default === 1) {
+      Alert.alert(t('common.error'), t('categories.defaultReadonly'));
+      return;
+    }
     setEditId(category.id);
     setCatName(category.name);
     setCatIcon(category.icon);
@@ -57,23 +61,23 @@ export default function CategoriesScreen() {
 
   const handleDelete = (category: any) => {
     if (category.is_default === 1) {
-      Alert.alert('Gagal', 'Kategori bawaan sistem tidak dapat dihapus.');
+      Alert.alert(t('common.error'), t('categories.defaultReadonly'));
       return;
     }
 
     Alert.alert(
-      'Hapus Kategori',
-      `Yakin ingin menghapus kategori "${category.name}"? Ini tidak akan menghapus transaksi yang sudah ada, tapi mengubah kategorinya menjadi Tidak ada kategori.`,
+      t('categories.deleteCategory'),
+      `${category.name}: ${t('categories.deleteConfirm')}`,
       [
-        { text: 'Batal', style: 'cancel' },
-        { 
-          text: 'Hapus', 
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             try {
               await deleteCategory(category.id);
             } catch (error: any) {
-              Alert.alert('Error', error.message || 'Gagal menghapus kategori');
+              Alert.alert(t('common.error'), error?.message || t('common.error'));
             }
           }
         }
@@ -83,7 +87,7 @@ export default function CategoriesScreen() {
 
   const handleSave = async () => {
     if (!catName.trim()) {
-      Alert.alert('Peringatan', 'Nama kategori tidak boleh kosong.');
+      Alert.alert(t('common.error'), t('categories.nameRequired'));
       return;
     }
 
@@ -105,7 +109,7 @@ export default function CategoriesScreen() {
       }
       setModalVisible(false);
     } catch (error: any) {
-      Alert.alert('Error', error.message || 'Gagal menyimpan kategori');
+      Alert.alert(t('common.error'), error?.message || t('common.error'));
     } finally {
       setIsSubmitting(false);
     }
@@ -172,28 +176,28 @@ export default function CategoriesScreen() {
         visible={modalVisible}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={() => { if (!isSubmitting) setModalVisible(false); }}
       >
         <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <TouchableOpacity 
             style={styles.modalBackdrop} 
             activeOpacity={1} 
-            onPress={() => setModalVisible(false)} 
+            onPress={() => { if (!isSubmitting) setModalVisible(false); }} 
           />
           <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderLight }]}>
               <Text style={[Typography.h4, { color: colors.text }]}>
-                {editId ? 'Edit Kategori' : 'Tambah Kategori Baru'}
+                {editId ? t('categories.editCategory') : t('categories.addCategory')}
               </Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <TouchableOpacity onPress={() => { if (!isSubmitting) setModalVisible(false); }} disabled={isSubmitting}>
                 <MaterialCommunityIcons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <View style={styles.modalBody}>
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
               {/* Name Input */}
               <View style={[styles.inputGroup, { backgroundColor: colors.inputBackground }]}>
                 <View style={[styles.previewIcon, { backgroundColor: catColor + '20' }]}>
@@ -203,13 +207,13 @@ export default function CategoriesScreen() {
                   style={[styles.nameInput, { color: colors.text }]}
                   value={catName}
                   onChangeText={setCatName}
-                  placeholder="Nama Kategori"
+                  placeholder={t('categories.namePlaceholder')}
                   placeholderTextColor={colors.textLight}
                 />
               </View>
 
               {/* Icon Picker */}
-              <Text style={[styles.label, { color: colors.textSecondary }]}>Pilih Ikon</Text>
+              <Text style={[styles.label, { color: colors.textSecondary }]}>{t('categories.icon')}</Text>
               <FlatList
                 data={COMMON_ICONS}
                 horizontal
@@ -230,7 +234,7 @@ export default function CategoriesScreen() {
               />
 
               {/* Color Picker */}
-              <Text style={[styles.label, { color: colors.textSecondary }]}>Pilih Warna</Text>
+              <Text style={[styles.label, { color: colors.textSecondary }]}>{t('categories.color')}</Text>
               <FlatList
                 data={INITIAL_COLORS}
                 horizontal
@@ -264,7 +268,7 @@ export default function CategoriesScreen() {
                   {isSubmitting ? '...' : t('common.save')}
                 </Text>
               </TouchableOpacity>
-            </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>

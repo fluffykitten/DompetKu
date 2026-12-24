@@ -31,18 +31,18 @@ export const Typography = {
   h4: {
     fontSize: 18,
     fontWeight: '600' as const,
-    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
+    fontFamily,
   },
   h5: {
     fontSize: 16,
     fontWeight: '600' as const,
-    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
+    fontFamily,
   },
   
   body: {
     fontSize: 16,
     fontWeight: '400' as const,
-    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
+    fontFamily,
   },
   bodySmall: {
     fontSize: 14,

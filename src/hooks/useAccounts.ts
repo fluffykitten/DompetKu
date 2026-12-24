@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { accountRepo } from '../database/repositories/accountRepo';
 import { Account, AccountType } from '../types';
 
@@ -6,18 +6,24 @@ export const useAccounts = (type?: AccountType) => {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
 
   const fetchAccounts = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     try {
       setLoading(true);
       const data = await accountRepo.getAll(type);
+      if (requestId !== requestIdRef.current) return;
       setAccounts(data);
       setError(null);
     } catch (err: any) {
+      if (requestId !== requestIdRef.current) return;
       setError(err.message || 'Failed to fetch accounts');
       console.error(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [type]);
 
@@ -25,7 +31,7 @@ export const useAccounts = (type?: AccountType) => {
     fetchAccounts();
   }, [fetchAccounts]);
 
-  const addAccount = async (account: Omit<Account, 'id' | 'is_default' | 'balance'> & { balance?: number }) => {
+  const addAccount = useCallback(async (account: Omit<Account, 'id' | 'is_default' | 'balance'> & { balance?: number }) => {
     try {
       const id = await accountRepo.create(account);
       await fetchAccounts();
@@ -34,9 +40,9 @@ export const useAccounts = (type?: AccountType) => {
       setError(err.message || 'Failed to add account');
       throw err;
     }
-  };
+  }, [fetchAccounts]);
 
-  const updateAccount = async (id: number, account: Partial<Omit<Account, 'id' | 'is_default' | 'balance'>>) => {
+  const updateAccount = useCallback(async (id: number, account: Partial<Omit<Account, 'id' | 'is_default' | 'balance'>>) => {
     try {
       const success = await accountRepo.update(id, account);
       if (success) {
@@ -47,9 +53,9 @@ export const useAccounts = (type?: AccountType) => {
       setError(err.message || 'Failed to update account');
       throw err;
     }
-  };
+  }, [fetchAccounts]);
 
-  const setDefaultAccount = async (id: number) => {
+  const setDefaultAccount = useCallback(async (id: number) => {
     try {
       const success = await accountRepo.setDefault(id);
       if (success) {
@@ -60,9 +66,9 @@ export const useAccounts = (type?: AccountType) => {
       setError(err.message || 'Failed to set default account');
       throw err;
     }
-  };
+  }, [fetchAccounts]);
 
-  const deleteAccount = async (id: number) => {
+  const deleteAccount = useCallback(async (id: number) => {
     try {
       const success = await accountRepo.delete(id);
       if (success) {
@@ -73,7 +79,7 @@ export const useAccounts = (type?: AccountType) => {
       setError(err.message || 'Failed to delete account');
       throw err;
     }
-  };
+  }, [fetchAccounts]);
 
   return {
     accounts,

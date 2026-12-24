@@ -1,15 +1,14 @@
 import React from 'react';
-import { View, Text, StyleSheet, Dimensions } from 'react-native';
-import { 
-  BarChart, 
-  PieChart, 
-  LineChart 
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
+import {
+  BarChart,
+  PieChart,
+  LineChart
 } from 'react-native-chart-kit';
+import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
-
-const { width } = Dimensions.get('window');
 
 type ChartType = 'bar' | 'pie' | 'line';
 
@@ -30,7 +29,13 @@ export default function ChartCard({
   height = 220,
   formatYLabel
 }: ChartCardProps) {
-  const { colors, mode } = useTheme();
+  const { colors } = useTheme();
+  const { t } = useTranslation();
+  const { width } = useWindowDimensions();
+
+  const hasData = Array.isArray(data)
+    ? data.length > 0
+    : Boolean(data?.datasets?.length && data?.labels?.length);
 
   const defaultConfig = {
     backgroundGradientFrom: colors.surface,
@@ -119,13 +124,13 @@ export default function ChartCard({
         {title}
       </Text>
       
-      {data ? (
+      {hasData ? (
         <View style={styles.chartContainer}>
           {renderChart()}
         </View>
       ) : (
         <View style={[styles.emptyContainer, { height }]}>
-          <Text style={{ color: colors.textLight }}>Belum ada data cukup</Text>
+          <Text style={{ color: colors.textLight }}>{t('statistics.noData')}</Text>
         </View>
       )}
     </View>

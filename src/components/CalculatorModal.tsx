@@ -1,14 +1,85 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  View, Text, StyleSheet, Modal, TouchableOpacity, 
-  Dimensions, Platform 
+import {
+  View, Text, StyleSheet, Modal, TouchableOpacity,
+  Platform
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useTranslation } from 'react-i18next';
+import { useCurrency } from '../context/CurrencyContext';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+// Safe recursive-descent arithmetic evaluator (+, -, *, /, decimals, unary minus)
+export function evaluateMathExpression(expr: string): string {
+  if (!expr) return '';
+  let safeExpr = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+  safeExpr = safeExpr.replace(/[^0-9+\-*/.]/g, '');
+  if (!safeExpr || /[+\-*/.]$/.test(safeExpr)) {
+    return '';
+  }
+
+  let pos = 0;
+
+  const parseNumber = (): number => {
+    const start = pos;
+    let seenDot = false;
+    while (pos < safeExpr.length) {
+      const ch = safeExpr[pos];
+      if (ch >= '0' && ch <= '9') {
+        pos++;
+      } else if (ch === '.' && !seenDot) {
+        seenDot = true;
+        pos++;
+      } else {
+        break;
+      }
+    }
+    if (pos === start) return NaN;
+    const token = safeExpr.slice(start, pos);
+    return token === '.' ? NaN : parseFloat(token);
+  };
+
+  const parseUnary = (): number => {
+    if (safeExpr[pos] === '+') {
+      pos++;
+      return parseUnary();
+    }
+    if (safeExpr[pos] === '-') {
+      pos++;
+      return -parseUnary();
+    }
+    return parseNumber();
+  };
+
+  const parseTerm = (): number => {
+    let left = parseUnary();
+    while (pos < safeExpr.length && (safeExpr[pos] === '*' || safeExpr[pos] === '/')) {
+      const op = safeExpr[pos++];
+      const right = parseUnary();
+      if (op === '*') left *= right;
+      else left /= right;
+    }
+    return left;
+  };
+
+  const parseExpr = (): number => {
+    let left = parseTerm();
+    while (pos < safeExpr.length && (safeExpr[pos] === '+' || safeExpr[pos] === '-')) {
+      const op = safeExpr[pos++];
+      const right = parseTerm();
+      if (op === '+') left += right;
+      else left -= right;
+    }
+    return left;
+  };
+
+  const value = parseExpr();
+  if (pos !== safeExpr.length) return '';
+  if (!Number.isFinite(value) || Number.isNaN(value)) {
+    return 'Error';
+  }
+  return Number(value.toPrecision(12)).toString();
+}
 
 interface CalculatorModalProps {
   visible: boolean;
@@ -24,7 +95,8 @@ export default function CalculatorModal({
   initialValue = '' 
 }: CalculatorModalProps) {
   const { colors } = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { currency } = useCurrency();
   
   const [expression, setExpression] = useState('');
   const [result, setResult] = useState('');
@@ -42,38 +114,22 @@ export default function CalculatorModal({
     }
   }, [visible, initialValue]);
 
-  // Safe Math Evaluator
-  const evaluateExpression = (expr: string): string => {
-    if (!expr) return '';
-    try {
-      // Replace safe display operators with actual JS operators
-      let safeExpr = expr.replace(/×/g, '*').replace(/÷/g, '/');
-      // Only keep digits, generic operators, minus, dot
-      safeExpr = safeExpr.replace(/[^0-9+\-*/.]/g, '');
-      
-      // If ends with an operator, wait before evaluating
-      if (/[+\-*/.]$/.test(safeExpr)) {
-        return ''; 
-      }
-      
-      // eslint-disable-next-line no-new-func
-      const evalResult = new Function('return ' + safeExpr)();
-      
-      if (evalResult === Infinity || isNaN(evalResult)) {
-        return 'Error';
-      }
-      
-      return evalResult.toString();
-    } catch (e) {
-      return '';
-    }
-  };
-
   const calculateOnFly = (newExpr: string) => {
-    const res = evaluateExpression(newExpr);
-    if (res && res !== 'Error') {
+    if (!newExpr) {
+      setResult('');
+      return;
+    }
+    const candidate = newExpr.replace(/[+\-×÷.]+$/, '');
+    if (!candidate) {
+      setResult('');
+      return;
+    }
+    const res = evaluateMathExpression(candidate);
+    if (res === 'Error') {
+      setResult('Error');
+    } else if (res !== '') {
       setResult(res);
-    } else if (newExpr === '') {
+    } else {
       setResult('');
     }
   };
@@ -105,6 +161,14 @@ export default function CalculatorModal({
       return;
     }
     
+    // Prevent multiple decimals in the current number token
+    if (value === '.') {
+      const currentToken = expression.split(/[+\-×÷]/).pop() || '';
+      if (currentToken.includes('.')) {
+        return;
+      }
+    }
+
     // Prevent operator at start (except minus)
     if (expression.length === 0 && operators.includes(value) && value !== '-') {
       return;
@@ -132,46 +196,34 @@ export default function CalculatorModal({
   };
 
   const handleSubmit = () => {
-    let finalValue = result || expression;
-    finalValue = evaluateExpression(finalValue) || finalValue;
-    
-    if (finalValue === 'Error' || isNaN(Number(finalValue))) {
-       finalValue = '0';
-    }
-    
-    // Check if empty
-    if (!finalValue) {
-       finalValue = '0';
-    }
+    const raw = (result && result !== 'Error') ? result : expression;
+    const evaluated = evaluateMathExpression(raw) || raw;
+    const numeric = Number(evaluated);
+    const finalNumber = !Number.isFinite(numeric) || Number.isNaN(numeric)
+      ? 0
+      : Math.max(0, numeric);
 
-    onSubmit(Number(finalValue));
+    onSubmit(finalNumber);
     onClose();
   };
 
   const handleEqual = () => {
-    const res = evaluateExpression(expression);
+    const res = evaluateMathExpression(expression);
     if (res && res !== 'Error') {
       setExpression(res);
       setResult(res);
     }
   };
 
-  const formatDisplay = (val: string) => {
-    if (!val || val === 'Error') return val;
-    // Format only the last number in the expression with standard Intl logic or we leave expression raw
-    // For simplicity, we keep expression raw and only format the result.
-    return val;
-  };
-
   const formatResultDisplay = (val: string) => {
     if (!val || val === 'Error') return val;
     const num = parseFloat(val);
-    if (isNaN(num)) return val;
-    return new Intl.NumberFormat('id-ID').format(num);
+    if (!Number.isFinite(num) || Number.isNaN(num)) return val;
+    const locale = currency?.groupSeparator === ',' ? 'en-US' : (i18n.language === 'en' ? 'en-US' : 'id-ID');
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(num);
   };
 
   const renderButton = (label: string, type: 'number' | 'operator' | 'action' = 'number') => {
-    const isNumber = type === 'number';
     const isOperator = type === 'operator';
     
     let bgColor = colors.inputBackground;
@@ -224,7 +276,7 @@ export default function CalculatorModal({
         <View style={[styles.container, { backgroundColor: colors.surface, paddingBottom: Platform.OS === 'ios' ? 40 : 20 }]}>
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.borderLight }]}>
-            <Text style={[Typography.h4, { color: colors.text }]}>{t('common.calculator') || 'Kalkulator'}</Text>
+            <Text style={[Typography.h4, { color: colors.text }]}>{t('common.calculator')}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <MaterialCommunityIcons name="close" size={24} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -237,7 +289,7 @@ export default function CalculatorModal({
               numberOfLines={2} 
               adjustsFontSizeToFit
             >
-              {formatDisplay(expression) || '0'}
+              {expression || '0'}
             </Text>
             <Text 
               style={[styles.resultText, { color: colors.text }]} 
@@ -289,7 +341,7 @@ export default function CalculatorModal({
             activeOpacity={0.8}
           >
             <Text style={[Typography.button, { color: '#fff' }]}>
-              {t('common.save') || 'Simpan'}
+              {t('common.save')}
             </Text>
           </TouchableOpacity>
         </View>

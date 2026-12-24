@@ -1,16 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  View, Text, StyleSheet, FlatList, TouchableOpacity, 
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, TouchableOpacity,
   TextInput, Alert, RefreshControl
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { fetchAll } from '../database/db';
-import { Transaction, TransactionType, Account } from '../types';
-import { useAccounts } from '../hooks/useAccounts';
+import { Transaction, TransactionType } from '../types';
 import { useTransactions } from '../hooks/useTransactions';
 
 import TransactionItem from '../components/TransactionItem';
@@ -21,48 +20,59 @@ import { useTranslation } from 'react-i18next';
 export default function TransactionsScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
-  const { t } = useTranslation();
-  
-  const { accounts, refreshAccounts } = useAccounts();
+  const { t, i18n } = useTranslation();
+
   const { deleteTransaction } = useTransactions();
-  
+
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
-  
+
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [filterType, setFilterType] = useState<TransactionType | 'all'>('all');
   const [filterAccount, setFilterAccount] = useState<number | 'all'>('all');
   const [filterCategory, setFilterCategory] = useState<number | 'all'>('all');
-  
+
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [isFilterVisible, setIsFilterVisible] = useState(false);
 
-  const monthNames = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-  ]; // Can keep mapped since month format is usually native, or create month dictionary
+  const requestIdRef = useRef(0);
+
+  // Debounce search input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const locale = i18n.language === 'id' ? 'id-ID' : 'en-US';
+  const formattedMonth = new Date(currentYear, currentMonth - 1).toLocaleDateString(locale, {
+    month: 'long',
+    year: 'numeric',
+  });
 
   const nextMonth = () => {
     if (currentMonth === 12) {
       setCurrentMonth(1);
-      setCurrentYear(currentYear + 1);
+      setCurrentYear((y) => y + 1);
     } else {
-      setCurrentMonth(currentMonth + 1);
+      setCurrentMonth((m) => m + 1);
     }
   };
 
   const prevMonth = () => {
     if (currentMonth === 1) {
       setCurrentMonth(12);
-      setCurrentYear(currentYear - 1);
+      setCurrentYear((y) => y - 1);
     } else {
-      setCurrentMonth(currentMonth - 1);
+      setCurrentMonth((m) => m - 1);
     }
   };
-  
+
   const handleApplyFilter = (type: TransactionType | 'all', accountId: number | 'all', categoryId: number | 'all') => {
     setFilterType(type);
     setFilterAccount(accountId);
@@ -70,12 +80,13 @@ export default function TransactionsScreen() {
   };
 
   const loadTransactions = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     try {
       setLoading(true);
-      
+
       let query = `
-        SELECT 
-          t.*, 
+        SELECT
+          t.*,
           c.name as category_name, c.icon as category_icon, c.color as category_color,
           a.name as account_name, a.icon as account_icon, a.color as account_color
         FROM transactions t
@@ -84,55 +95,52 @@ export default function TransactionsScreen() {
         WHERE 1=1
       `;
       const args: any[] = [];
-      
+
       const monthStr = currentMonth.toString().padStart(2, '0');
       const datePrefix = `${currentYear}-${monthStr}-`;
       query += ` AND t.date LIKE ?`;
       args.push(`${datePrefix}%`);
-      
+
       if (filterType !== 'all') {
         query += ` AND t.type = ?`;
         args.push(filterType);
       }
-      
+
       if (filterAccount !== 'all') {
         query += ` AND t.account_id = ?`;
         args.push(filterAccount);
       }
-      
+
       if (filterCategory !== 'all') {
         query += ` AND t.category_id = ?`;
         args.push(filterCategory);
       }
-      
-      if (searchQuery.trim()) {
+
+      if (debouncedQuery) {
         query += ` AND (t.note LIKE ? OR c.name LIKE ?)`;
-        args.push(`%${searchQuery}%`, `%${searchQuery}%`);
+        args.push(`%${debouncedQuery}%`, `%${debouncedQuery}%`);
       }
-      
-      query += ` ORDER BY t.date DESC, t.created_at DESC LIMIT 100`; // Limit to latest 100 for perf
-      
+
+      query += ` ORDER BY t.date DESC, t.created_at DESC LIMIT 100`;
+
       const data = await fetchAll<Transaction>(query, args);
+      if (requestId !== requestIdRef.current) return;
       setTransactions(data);
     } catch (error) {
+      if (requestId !== requestIdRef.current) return;
       console.error('Error loading transactions:', error);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [filterType, filterAccount, filterCategory, searchQuery, currentMonth, currentYear]);
+  }, [filterType, filterAccount, filterCategory, debouncedQuery, currentMonth, currentYear]);
 
-  useEffect(() => {
-    refreshAccounts();
-    loadTransactions();
-  }, [loadTransactions]);
-  
-  // Refresh on focus
-  useEffect(() => {
-    const unsubscribe = navigation.addListener('focus', () => {
+  useFocusEffect(
+    useCallback(() => {
       loadTransactions();
-    });
-    return unsubscribe;
-  }, [navigation, loadTransactions]);
+    }, [loadTransactions])
+  );
 
   const handleTransactionPress = (transaction: Transaction) => {
     setSelectedTx(transaction);
@@ -148,29 +156,50 @@ export default function TransactionsScreen() {
       t('transactions.deleteConfirmDesc'),
       [
         { text: t('common.cancel'), style: 'cancel' },
-        { 
-          text: t('common.delete'), 
+        {
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
-            await deleteTransaction(transaction.id);
-            loadTransactions();
-            refreshAccounts();
-          }
-        }
+            try {
+              await deleteTransaction(transaction.id);
+              await loadTransactions();
+            } catch (e: any) {
+              Alert.alert(t('common.error'), e?.message || t('common.error'));
+            }
+          },
+        },
       ]
     );
   };
 
+  const emptyComponent = useMemo(
+    () => (
+      <View style={styles.emptyContainer}>
+        {!loading && (
+          <>
+            <MaterialCommunityIcons name="text-search" size={64} color={colors.textLight} />
+            <Text style={[styles.emptyText, Typography.h4, { color: colors.textSecondary }]}>
+              {t('transactions.emptyList')}
+            </Text>
+            <Text style={[styles.emptySubtext, { color: colors.textLight }]}>
+              {t('transactions.emptyListDesc')}
+            </Text>
+          </>
+        )}
+      </View>
+    ),
+    [loading, colors.textLight, colors.textSecondary, t]
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      
       {/* Month Selector */}
       <View style={[styles.monthSelector, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
         <TouchableOpacity onPress={prevMonth} style={styles.monthButton}>
           <MaterialCommunityIcons name="chevron-left" size={28} color={colors.text} />
         </TouchableOpacity>
         <Text style={[Typography.h3, { color: colors.text }]}>
-          {monthNames[currentMonth - 1]} {currentYear}
+          {formattedMonth}
         </Text>
         <TouchableOpacity onPress={nextMonth} style={styles.monthButton}>
           <MaterialCommunityIcons name="chevron-right" size={28} color={colors.text} />
@@ -194,8 +223,8 @@ export default function TransactionsScreen() {
             </TouchableOpacity>
           )}
         </View>
-        
-        <TouchableOpacity 
+
+        <TouchableOpacity
           style={[styles.filterBtn, { backgroundColor: colors.surface }]}
           onPress={() => setIsFilterVisible(true)}
         >
@@ -216,31 +245,17 @@ export default function TransactionsScreen() {
         }
         renderItem={({ item }) => (
           <View style={styles.itemWrapper}>
-            <TransactionItem 
-              transaction={item} 
+            <TransactionItem
+              transaction={item}
               onPress={handleTransactionPress}
               showDate={true}
             />
           </View>
         )}
-        ListEmptyComponent={() => (
-          <View style={styles.emptyContainer}>
-            {!loading && (
-              <>
-                <MaterialCommunityIcons name="text-search" size={64} color={colors.textLight} />
-                <Text style={[styles.emptyText, Typography.h4, { color: colors.textSecondary }]}>
-                  {t('transactions.emptyList')}
-                </Text>
-                <Text style={[styles.emptySubtext, { color: colors.textLight }]}>
-                  {t('transactions.emptyListDesc')}
-                </Text>
-              </>
-            )}
-          </View>
-        )}
+        ListEmptyComponent={emptyComponent}
       />
 
-      <TransactionOptionsModal 
+      <TransactionOptionsModal
         visible={!!selectedTx}
         transaction={selectedTx}
         onClose={() => setSelectedTx(null)}
@@ -325,7 +340,7 @@ const styles = StyleSheet.create({
   listContent: {
     padding: 16,
     paddingTop: 8,
-    paddingBottom: 100, // Space for Bottom Tabs
+    paddingBottom: 100,
   },
   itemWrapper: {
     marginBottom: 8,

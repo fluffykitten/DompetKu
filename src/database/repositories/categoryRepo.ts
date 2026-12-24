@@ -1,4 +1,4 @@
-import { executeSql, fetchAll, fetchOne } from '../db';
+import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { Category, TransactionType } from '../../types';
 
 export const categoryRepo = {
@@ -52,17 +52,39 @@ export const categoryRepo = {
   },
 
   delete: async (id: number): Promise<boolean> => {
-    // Check if it's used in transactions
-    const countResult = await fetchOne<{count: number}>(
-      'SELECT count(*) as count FROM transactions WHERE category_id = ?', 
-      [id]
-    );
-    
-    if (countResult && countResult.count > 0) {
-      throw new Error('Cannot delete category: it is used in existing transactions');
-    }
+    return await withTransaction(async () => {
+      const txCount = await fetchOne<{ count: number }>(
+        'SELECT count(*) as count FROM transactions WHERE category_id = ?',
+        [id]
+      );
+      if (txCount && txCount.count > 0) {
+        throw new Error('Cannot delete category: it is used in existing transactions');
+      }
 
-    const result = await executeSql('DELETE FROM categories WHERE id = ? AND is_default = 0', [id]);
-    return result.changes > 0;
+      const budgetCount = await fetchOne<{ count: number }>(
+        'SELECT count(*) as count FROM budgets WHERE category_id = ?',
+        [id]
+      );
+      if (budgetCount && budgetCount.count > 0) {
+        throw new Error('Cannot delete category: it is used in existing budgets');
+      }
+
+      const quickBtnCount = await fetchOne<{ count: number }>(
+        'SELECT count(*) as count FROM quick_buttons WHERE category_id = ?',
+        [id]
+      );
+      if (quickBtnCount && quickBtnCount.count > 0) {
+        throw new Error('Cannot delete category: it is used in quick actions');
+      }
+
+      // Null out any pending notification suggestions referencing this category
+      await executeSql(
+        'UPDATE pending_transactions SET suggested_category_id = NULL WHERE suggested_category_id = ?',
+        [id]
+      );
+
+      const result = await executeSql('DELETE FROM categories WHERE id = ? AND is_default = 0', [id]);
+      return result.changes > 0;
+    });
   }
 };

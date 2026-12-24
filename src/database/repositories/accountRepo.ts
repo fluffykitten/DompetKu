@@ -1,4 +1,4 @@
-import { executeSql, fetchAll, fetchOne } from '../db';
+import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { Account, AccountType } from '../../types';
 
 export const accountRepo = {
@@ -64,16 +64,22 @@ export const accountRepo = {
   },
 
   setDefault: async (id: number): Promise<boolean> => {
-    await executeSql('UPDATE accounts SET is_default = 0');
-    const result = await executeSql('UPDATE accounts SET is_default = 1 WHERE id = ?', [id]);
-    return result.changes > 0;
+    return await withTransaction(async () => {
+      await executeSql('UPDATE accounts SET is_default = 0');
+      const result = await executeSql('UPDATE accounts SET is_default = 1 WHERE id = ?', [id]);
+      return result.changes > 0;
+    });
   },
 
   delete: async (id: number): Promise<boolean> => {
-    // Cascade-delete all transactions associated with this account first
-    await executeSql('DELETE FROM transactions WHERE account_id = ?', [id]);
+    return await withTransaction(async () => {
+      // Null out any pending notification suggestions referencing this account
+      await executeSql('UPDATE pending_transactions SET suggested_account_id = NULL WHERE suggested_account_id = ?', [id]);
+      // Cascade-delete all transactions associated with this account first
+      await executeSql('DELETE FROM transactions WHERE account_id = ?', [id]);
 
-    const result = await executeSql('DELETE FROM accounts WHERE id = ?', [id]);
-    return result.changes > 0;
+      const result = await executeSql('DELETE FROM accounts WHERE id = ?', [id]);
+      return result.changes > 0;
+    });
   }
 };

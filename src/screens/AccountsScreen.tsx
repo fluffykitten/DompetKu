@@ -5,7 +5,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
@@ -29,7 +28,8 @@ const ACCOUNT_ICONS = [
 export default function AccountsScreen() {
   const { colors } = useTheme();
   const { t } = useTranslation();
-  const { formatCurrency } = useCurrency();
+  const { formatCurrency, currency } = useCurrency();
+  const formatLocale = currency.groupSeparator === ',' ? 'en-US' : 'id-ID';
   
   const { accounts, addAccount, updateAccount, deleteAccount, setDefaultAccount } = useAccounts();
 
@@ -115,7 +115,7 @@ export default function AccountsScreen() {
 
   const handleDelete = (account: Account) => {
     if (accounts.length <= 1) {
-      Alert.alert('Gagal', 'Anda harus memiliki setidaknya satu akun.');
+      Alert.alert(t('common.error'), t('accounts.emptyAccounts'));
       return;
     }
     setAccountToDelete(account);
@@ -130,15 +130,19 @@ export default function AccountsScreen() {
       setDeleteModalVisible(false);
       setAccountToDelete(null);
     } catch (error: any) {
-      Alert.alert('Error', error.message || 'Gagal menghapus akun');
+      Alert.alert(t('common.error'), error?.message || t('common.error'));
     } finally {
       setIsDeleting(false);
     }
   };
 
-  const handleSetDefault = (account: Account) => {
+  const handleSetDefault = async (account: Account) => {
     if (account.is_default !== 1) {
-      setDefaultAccount(account.id);
+      try {
+        await setDefaultAccount(account.id);
+      } catch (error: any) {
+        Alert.alert(t('common.error'), error?.message || t('common.error'));
+      }
     }
   };
 
@@ -149,24 +153,19 @@ export default function AccountsScreen() {
 
   const handleSave = async () => {
     if (!accName.trim()) {
-      Alert.alert('Peringatan', 'Nama akun tidak boleh kosong.');
+      Alert.alert(t('common.error'), t('accounts.nameRequired'));
       return;
     }
 
     setIsSubmitting(true);
     try {
       if (editId) {
-        // Warning: changing balance of existing account doesn't update history
-        // but it's simpler for this logic to allow it in settings
         await updateAccount(editId, {
           name: accName.trim(),
           type: accType,
           icon: accIcon,
           color: accColor,
         });
-        
-        // Update balance is currently not directly supported by our generic updater 
-        // to prevent data inconsistency, so we skip it for edits
       } else {
         await addAccount({
           name: accName.trim(),
@@ -178,7 +177,7 @@ export default function AccountsScreen() {
       }
       setModalVisible(false);
     } catch (error: any) {
-      Alert.alert('Error', error.message || 'Gagal menyimpan akun');
+      Alert.alert(t('common.error'), error?.message || t('common.error'));
     } finally {
       setIsSubmitting(false);
     }
@@ -195,7 +194,7 @@ export default function AccountsScreen() {
         </View>
 
         {data.length === 0 ? (
-          <Text style={[styles.emptyText, { color: colors.textLight }]}>Belum ada akun</Text>
+          <Text style={[styles.emptyText, { color: colors.textLight }]}>{t('accounts.emptyAccounts')}</Text>
         ) : (
           data.map(account => (
             <TouchableOpacity 
@@ -215,7 +214,7 @@ export default function AccountsScreen() {
                   </Text>
                   {account.is_default === 1 && (
                     <View style={[styles.badge, { backgroundColor: colors.primary + '20' }]}>
-                      <Text style={[styles.badgeText, { color: colors.primary }]}>Utama</Text>
+                      <Text style={[styles.badgeText, { color: colors.primary }]}>{t('common.default')}</Text>
                     </View>
                   )}
                 </View>
@@ -241,13 +240,13 @@ export default function AccountsScreen() {
         <View style={[styles.infoCard, { backgroundColor: colors.primary + '15' }]}>
           <MaterialCommunityIcons name="information" size={20} color={colors.primary} />
           <Text style={[styles.infoText, { color: colors.textSecondary }]}>
-            Tekan dan tahan (long press) pada akun untuk menjadikannya akun utama.
+            {t('accounts.setDefault')}
           </Text>
         </View>
 
-        {renderAccountGroup('Tunai', cashAccounts, 'cash')}
-        {renderAccountGroup('Bank', bankAccounts, 'bank')}
-        {renderAccountGroup('Dompet Digital', ewalletAccounts, 'ewallet')}
+        {renderAccountGroup(t('accounts.cash'), cashAccounts, 'cash')}
+        {renderAccountGroup(t('accounts.bank'), bankAccounts, 'bank')}
+        {renderAccountGroup(t('accounts.ewallet'), ewalletAccounts, 'ewallet')}
         
       </ScrollView>
 
@@ -256,32 +255,32 @@ export default function AccountsScreen() {
         visible={modalVisible}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={() => { if (!isSubmitting) setModalVisible(false); }}
       >
         <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <TouchableOpacity 
             style={styles.modalBackdrop} 
             activeOpacity={1} 
-            onPress={() => setModalVisible(false)} 
+            onPress={() => { if (!isSubmitting) setModalVisible(false); }} 
           />
           <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderLight }]}>
               <Text style={[Typography.h4, { color: colors.text }]}>
-                {editId ? 'Edit Akun' : 'Tambah Akun Baru'}
+                {editId ? t('accounts.editAccount') : t('accounts.addAccount')}
               </Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <TouchableOpacity onPress={() => { if (!isSubmitting) setModalVisible(false); }} disabled={isSubmitting}>
                 <MaterialCommunityIcons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView contentContainerStyle={styles.modalBody}>
+            <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
               {/* Type selector if Adding */}
               {!editId && (
                 <View style={styles.typeSelectorRow}>
-                  {['cash', 'bank', 'ewallet'].map((type) => (
+                  {(['cash', 'bank', 'ewallet'] as AccountType[]).map((type) => (
                     <TouchableOpacity
                       key={type}
                       style={[
@@ -289,13 +288,13 @@ export default function AccountsScreen() {
                         { borderColor: colors.borderLight },
                         accType === type && { backgroundColor: colors.primary, borderColor: colors.primary }
                       ]}
-                      onPress={() => setAccType(type as AccountType)}
+                      onPress={() => setAccType(type)}
                     >
                       <Text style={[
                         styles.typeChipText,
                         { color: accType === type ? '#fff' : colors.textSecondary }
                       ]}>
-                        {type === 'cash' ? 'Tunai' : type === 'bank' ? 'Bank' : 'E-Wallet'}
+                        {t(`accounts.${type}`)}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -303,7 +302,7 @@ export default function AccountsScreen() {
               )}
 
               {/* Name Input */}
-              <Text style={[styles.label, { color: colors.textSecondary }]}>Nama Akun</Text>
+              <Text style={[styles.label, { color: colors.textSecondary }]}>{t('accounts.namePlaceholder')}</Text>
               <View style={[styles.inputGroup, { backgroundColor: colors.inputBackground }]}>
                 <View style={[styles.previewIcon, { backgroundColor: accColor + '20' }]}>
                   <MaterialCommunityIcons name={accIcon as any} size={24} color={accColor} />
@@ -312,7 +311,7 @@ export default function AccountsScreen() {
                   style={[styles.nameInput, { color: colors.text }]}
                   value={accName}
                   onChangeText={setAccName}
-                  placeholder="Misal: BCA, GoPay, Tunai"
+                  placeholder={t('accounts.namePlaceholder')}
                   placeholderTextColor={colors.textLight}
                 />
               </View>
@@ -320,23 +319,24 @@ export default function AccountsScreen() {
               {/* Balance Input (Only for new accounts to prevent messing up history) */}
               {!editId && (
                 <>
-                  <Text style={[styles.label, { color: colors.textSecondary }]}>Saldo Awal</Text>
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>{t('accounts.initialBalance')}</Text>
                   <View style={[styles.inputGroup, { backgroundColor: colors.inputBackground }]}>
-                    <Text style={[Typography.h4, { color: colors.textSecondary, marginRight: 8, paddingLeft: 10 }]}>Rp</Text>
+                    <Text style={[Typography.h4, { color: colors.textSecondary, marginRight: 8, paddingLeft: 10 }]}>{currency.symbol}</Text>
                     <TextInput
                       style={[styles.nameInput, { color: colors.text }]}
-                      value={accBalance ? new Intl.NumberFormat('id-ID').format(Number(accBalance)) : ''}
+                      value={accBalance ? new Intl.NumberFormat(formatLocale).format(Number(accBalance)) : ''}
                       onChangeText={formatAmountInput}
                       keyboardType="numeric"
                       placeholder="0"
                       placeholderTextColor={colors.textLight}
+                      maxLength={15}
                     />
                   </View>
                 </>
               )}
 
               {/* Icon Picker */}
-              <Text style={[styles.label, { color: colors.textSecondary, marginTop: 8 }]}>Ikon</Text>
+              <Text style={[styles.label, { color: colors.textSecondary, marginTop: 8 }]}>{t('accounts.icon')}</Text>
               <FlatList
                 data={ACCOUNT_ICONS}
                 horizontal
@@ -357,7 +357,7 @@ export default function AccountsScreen() {
               />
 
               {/* Color Picker */}
-              <Text style={[styles.label, { color: colors.textSecondary }]}>Warna</Text>
+              <Text style={[styles.label, { color: colors.textSecondary }]}>{t('accounts.color')}</Text>
               <FlatList
                 data={INITIAL_COLORS}
                 horizontal
@@ -388,7 +388,7 @@ export default function AccountsScreen() {
                 disabled={isSubmitting}
               >
                 <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 16 }}>
-                  {isSubmitting ? '...' : editId ? t('common.save') : t('common.save')}
+                  {isSubmitting ? '...' : t('common.save')}
                 </Text>
               </TouchableOpacity>
             </ScrollView>
@@ -415,9 +415,7 @@ export default function AccountsScreen() {
             </Text>
 
             <Text style={[{ color: colors.textSecondary, textAlign: 'center', marginBottom: 20, fontSize: 14, lineHeight: 20 }]}>
-              Tindakan ini akan menghapus akun beserta{' '}
-              <Text style={{ fontWeight: 'bold', color: colors.danger || '#F44336' }}>SEMUA transaksi</Text>
-              {' '}yang terkait. Tindakan ini tidak dapat dibatalkan.
+              {t('accounts.deleteWarning')}
             </Text>
 
             <View style={styles.deleteModalActions}>

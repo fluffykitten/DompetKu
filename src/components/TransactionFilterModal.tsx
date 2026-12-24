@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  View, Text, StyleSheet, Modal, TouchableOpacity, 
-  ScrollView, TouchableWithoutFeedback 
+import {
+  View, Text, StyleSheet, Modal, TouchableOpacity,
+  ScrollView, TouchableWithoutFeedback
 } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
@@ -40,8 +39,15 @@ export default function TransactionFilterModal({
     }
   }, [visible, currentType, currentAccountId, currentCategoryId]);
 
-  const { categories } = useCategories(tempType === 'all' ? undefined : tempType);
-  const { accounts } = useAccounts();
+  const { categories, refreshCategories } = useCategories(tempType === 'all' ? undefined : tempType);
+  const { accounts, refreshAccounts } = useAccounts();
+
+  useEffect(() => {
+    if (visible) {
+      refreshAccounts();
+      refreshCategories();
+    }
+  }, [visible, refreshAccounts, refreshCategories]);
 
   const handleTypeChange = (type: TransactionType | 'all') => {
     setTempType(type);
@@ -99,7 +105,7 @@ export default function TransactionFilterModal({
           <View style={styles.header}>
             <Text style={[Typography.h3, { color: colors.text }]}>{t('transactions.filter')}</Text>
             <TouchableOpacity onPress={handleReset}>
-              <Text style={[Typography.body, { color: colors.primary, fontWeight: 'bold' }]}>Reset</Text>
+              <Text style={[Typography.body, { color: colors.primary, fontWeight: 'bold' }]}>{t('common.reset')}</Text>
             </TouchableOpacity>
           </View>
 

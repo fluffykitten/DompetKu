@@ -1,51 +1,75 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { transactionRepo } from '../database/repositories/transactionRepo';
 import { Transaction, TransactionType } from '../types';
 
-export const useTransactions = (accountId?: number) => {
+export const useTransactions = (accountId?: number, pageSize: number = 50) => {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [recentTransactions, setRecentTransactions] = useState<Transaction[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const recentTransactions = useMemo(
+    () => transactions.slice(0, 5),
+    [transactions]
+  );
 
   const fetchTransactions = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     try {
       setLoading(true);
-      const data = await transactionRepo.getAll(50, 0, accountId);
+      const data = await transactionRepo.getAll(pageSize, 0, accountId);
+      if (requestId !== requestIdRef.current) return;
       setTransactions(data);
-      
-      const recent = await transactionRepo.getRecent(5, accountId);
-      setRecentTransactions(recent);
+      setHasMore(data.length === pageSize);
       setError(null);
     } catch (err: any) {
+      if (requestId !== requestIdRef.current) return;
       setError(err.message || 'Failed to fetch transactions');
       console.error(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [accountId]);
+  }, [accountId, pageSize]);
+
+  const loadMore = useCallback(async () => {
+    if (!hasMore || loading) return;
+    const requestId = requestIdRef.current;
+    try {
+      const more = await transactionRepo.getAll(pageSize, transactions.length, accountId);
+      if (requestId !== requestIdRef.current) return;
+      setTransactions((prev) => [...prev, ...more]);
+      setHasMore(more.length === pageSize);
+    } catch (err: any) {
+      if (requestId !== requestIdRef.current) return;
+      setError(err.message || 'Failed to load more transactions');
+      console.error(err);
+    }
+  }, [hasMore, loading, pageSize, transactions.length, accountId]);
 
   useEffect(() => {
     fetchTransactions();
   }, [fetchTransactions]);
 
-  const addTransaction = async (transaction: Omit<Transaction, 'id' | 'created_at'>) => {
+  const addTransaction = useCallback(async (transaction: Omit<Transaction, 'id' | 'created_at'>) => {
     try {
       const id = await transactionRepo.create(transaction);
-      await fetchTransactions(); // Refresh list
+      await fetchTransactions();
       return id;
     } catch (err: any) {
       setError(err.message || 'Failed to add transaction');
       console.error(err);
       throw err;
     }
-  };
+  }, [fetchTransactions]);
 
-  const deleteTransaction = async (id: number) => {
+  const deleteTransaction = useCallback(async (id: number) => {
     try {
       const success = await transactionRepo.delete(id);
       if (success) {
-        await fetchTransactions(); // Refresh list
+        await fetchTransactions();
       }
       return success;
     } catch (err: any) {
@@ -53,13 +77,13 @@ export const useTransactions = (accountId?: number) => {
       console.error(err);
       throw err;
     }
-  };
+  }, [fetchTransactions]);
 
-  const editTransaction = async (id: number, transaction: Partial<Omit<Transaction, 'id' | 'created_at'>>) => {
+  const editTransaction = useCallback(async (id: number, transaction: Partial<Omit<Transaction, 'id' | 'created_at'>>) => {
     try {
       const success = await transactionRepo.update(id, transaction);
       if (success) {
-        await fetchTransactions(); // Refresh list
+        await fetchTransactions();
       }
       return success;
     } catch (err: any) {
@@ -67,18 +91,20 @@ export const useTransactions = (accountId?: number) => {
       console.error(err);
       throw err;
     }
-  };
+  }, [fetchTransactions]);
 
-  const getMonthlyTotal = async (type: TransactionType, month: number, year: number, accId?: number) => {
+  const getMonthlyTotal = useCallback(async (type: TransactionType, month: number, year: number, accId?: number) => {
     return await transactionRepo.getTotalByMonth(type, month, year, accId);
-  };
+  }, []);
 
   return {
     transactions,
     recentTransactions,
+    hasMore,
     loading,
     error,
     refreshTransactions: fetchTransactions,
+    loadMore,
     addTransaction,
     editTransaction,
     deleteTransaction,

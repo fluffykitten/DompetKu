@@ -5,6 +5,7 @@ import { Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { transactionRepo } from '../database/repositories/transactionRepo';
 import { accountRepo } from '../database/repositories/accountRepo';
+import { initDb } from '../database/migrations';
 import { formatCurrencyWithSetting } from '../utils/formatCurrency';
 import { CurrencySetting, defaultCurrency } from '../context/CurrencyContext';
 
@@ -43,7 +44,12 @@ const WIDGET_LABELS: Record<string, WidgetLabels> = {
 async function loadCurrencySetting(): Promise<CurrencySetting> {
   try {
     const saved = await AsyncStorage.getItem(CURRENCY_STORAGE_KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        return { ...defaultCurrency, ...parsed };
+      }
+    }
   } catch (e) {}
   return defaultCurrency;
 }
@@ -70,6 +76,9 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
     case 'WIDGET_UPDATE':
     case 'WIDGET_RESIZED':
       try {
+        // Ensure database tables and migrations exist on background cold start
+        await initDb();
+
         // Parallel fetch semua data & konfigurasi
         const [recentTx, accounts, currencySetting, lang, isDarkMode] = await Promise.all([
           transactionRepo.getRecent(3),
@@ -106,7 +115,6 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
         props.renderWidget(
           <DompetKuWidget 
             transactions={recentTx || []} 
-            totalBalance={total}
             formattedBalance={formattedBalance}
             formattedAmounts={formattedAmounts}
             showQuickActions={prefs.showQuickActions}
@@ -121,7 +129,6 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
         props.renderWidget(
           <DompetKuWidget 
             transactions={[]} 
-            totalBalance={0} 
             formattedBalance="–"
             formattedAmounts={[]}
             labels={WIDGET_LABELS['id']}

@@ -1,5 +1,12 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { NavigationContainer, LinkingOptions } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  LinkingOptions,
+  DefaultTheme,
+  DarkTheme,
+  NavigatorScreenParams,
+  Theme,
+} from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -20,16 +27,20 @@ import AccountsScreen from '../screens/AccountsScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
 import AccountTransferScreen from '../screens/AccountTransferScreen';
 import { WidgetSettingsScreen } from '../screens/WidgetSettingsScreen';
+import AutoSyncSettingsScreen from '../screens/AutoSyncSettingsScreen';
+import PendingTransactionsScreen from '../screens/PendingTransactionsScreen';
 
 // Navigation parameter types
 export type RootStackParamList = {
   Onboarding: undefined;
-  MainTabs: undefined;
-  AddTransaction: { transaction?: Transaction };
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
+  AddTransaction: { transaction?: Partial<Transaction>; pendingTransactionId?: number };
   Categories: undefined;
   Accounts: undefined;
   AccountTransfer: undefined;
   WidgetSettings: undefined;
+  AutoSyncSettings: undefined;
+  PendingTransactions: undefined;
 };
 
 export type MainTabParamList = {
@@ -57,7 +68,7 @@ function TabNavigator() {
           if (route.name === 'Dashboard') {
             iconName = focused ? 'home' : 'home-outline';
           } else if (route.name === 'Transactions') {
-            iconName = focused ? 'swap-horizontal' : 'swap-horizontal'; // swap-horizontal-outline doesn't exist
+            iconName = 'swap-horizontal'; // swap-horizontal-outline doesn't exist
           } else if (route.name === 'BudgetTab') {
             iconName = focused ? 'bullseye' : 'bullseye-arrow';
           } else if (route.name === 'Statistics') {
@@ -79,6 +90,7 @@ function TabNavigator() {
           shadowOpacity: 0.1,
           shadowRadius: 4,
           paddingTop: 5,
+          paddingBottom: Math.max(insets.bottom, 6),
           height: 60 + Math.max(insets.bottom, 0),
         },
         tabBarLabelStyle: {
@@ -144,6 +156,22 @@ export default function AppNavigator() {
     checkOnboarding();
   }, []);
 
+  const navigationTheme: Theme = useMemo(() => {
+    const base = mode === 'dark' ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.primary,
+        background: colors.background,
+        card: colors.surface,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.danger,
+      },
+    };
+  }, [mode, colors]);
+
   // Deep link configuration untuk widget OS
   // NOTE: useMemo must be called BEFORE any conditional return to comply with React's Rules of Hooks
   const linking: LinkingOptions<RootStackParamList> = useMemo(() => ({
@@ -164,26 +192,28 @@ export default function AppNavigator() {
         AccountTransfer: 'transfer',
       },
     },
-    // Custom getStateFromPath to properly map ?type= to transaction param
-    getStateFromPath: (path, config) => {
+    // Custom getStateFromPath (Hermes-safe, without URL.searchParams)
+    getStateFromPath: (path) => {
+      const normalized = path.replace(/^\/+/, '');
+
       // Handle add-transaction?type=income|expense
-      if (path.startsWith('add-transaction')) {
-        const url = new URL(`dompetkufk://${path}`);
-        const type = url.searchParams.get('type') as 'income' | 'expense' | null;
+      if (normalized.startsWith('add-transaction')) {
+        const typeMatch = normalized.match(/[?&]type=(income|expense)(?:&|$)/i);
+        const type = typeMatch?.[1]?.toLowerCase() === 'income' ? 'income' : 'expense';
         return {
           routes: [
             { name: 'MainTabs' },
-            { 
-              name: 'AddTransaction', 
-              params: { 
-                transaction: { type: type || 'expense' } as any 
-              } 
+            {
+              name: 'AddTransaction',
+              params: {
+                transaction: { type },
+              },
             },
           ],
         };
       }
       // Handle transfer
-      if (path === 'transfer') {
+      if (normalized === 'transfer' || normalized.startsWith('transfer?')) {
         return {
           routes: [
             { name: 'MainTabs' },
@@ -201,7 +231,7 @@ export default function AppNavigator() {
   if (!initialRoute) return null;
 
   return (
-    <NavigationContainer linking={linking}>
+    <NavigationContainer linking={linking} theme={navigationTheme}>
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{
@@ -253,6 +283,16 @@ export default function AppNavigator() {
           name="WidgetSettings" 
           component={WidgetSettingsScreen} 
           options={{ title: t('widget.settingsTitle') }}
+        />
+        <Stack.Screen 
+          name="AutoSyncSettings" 
+          component={AutoSyncSettingsScreen} 
+          options={{ title: t('navigation.autoSync') }}
+        />
+        <Stack.Screen 
+          name="PendingTransactions" 
+          component={PendingTransactionsScreen} 
+          options={{ title: t('navigation.pendingTransactions') }}
         />
       </Stack.Navigator>
     </NavigationContainer>

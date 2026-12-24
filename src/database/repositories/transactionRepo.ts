@@ -1,4 +1,4 @@
-import { executeSql, fetchAll, fetchOne } from '../db';
+import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { Transaction, TransactionType } from '../../types';
 import { accountRepo } from './accountRepo';
 
@@ -45,75 +45,79 @@ export const transactionRepo = {
 
   create: async (transaction: Omit<Transaction, 'id' | 'created_at'>): Promise<number> => {
     const now = new Date().toISOString();
-    
-    // Begin transaction (conceptual, not actual DB transaction yet)
-    
-    // 1. Insert the record
-    const result = await executeSql(
-      'INSERT INTO transactions (type, amount, category_id, account_id, date, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        transaction.type, 
-        transaction.amount, 
-        transaction.category_id, 
-        transaction.account_id,
-        transaction.date, 
-        transaction.note || '', 
-        now
-      ]
-    );
-    
-    const insertId = result.lastInsertRowId;
-    
-    // 2. Update the account balance
-    const amountChange = transaction.type === 'income' ? transaction.amount : -transaction.amount;
-    await accountRepo.updateBalance(transaction.account_id, amountChange);
-    
-    return insertId;
+
+    return await withTransaction(async () => {
+      // 1. Insert the record
+      const result = await executeSql(
+        'INSERT INTO transactions (type, amount, category_id, account_id, date, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          transaction.type,
+          transaction.amount,
+          transaction.category_id,
+          transaction.account_id,
+          transaction.date,
+          transaction.note || '',
+          now
+        ]
+      );
+
+      const insertId = result.lastInsertRowId;
+
+      // 2. Update the account balance
+      const amountChange = transaction.type === 'income' ? transaction.amount : -transaction.amount;
+      await accountRepo.updateBalance(transaction.account_id, amountChange);
+
+      return insertId;
+    });
   },
 
   delete: async (id: number): Promise<boolean> => {
-    const tx = await transactionRepo.getById(id);
-    if (!tx) return false;
-    
-    // 1. Reverse the account balance impact
-    const amountChange = tx.type === 'income' ? -tx.amount : tx.amount;
-    await accountRepo.updateBalance(tx.account_id, amountChange);
-    
-    // 2. Delete the record
-    const result = await executeSql('DELETE FROM transactions WHERE id = ?', [id]);
-    return result.changes > 0;
+    return await withTransaction(async () => {
+      const tx = await transactionRepo.getById(id);
+      if (!tx) return false;
+
+      // 1. Reverse the account balance impact
+      const amountChange = tx.type === 'income' ? -tx.amount : tx.amount;
+      await accountRepo.updateBalance(tx.account_id, amountChange);
+
+      // 2. Delete the record
+      const result = await executeSql('DELETE FROM transactions WHERE id = ?', [id]);
+      return result.changes > 0;
+    });
   },
 
   update: async (id: number, data: Partial<Omit<Transaction, 'id' | 'created_at'>>): Promise<boolean> => {
-    const existing = await transactionRepo.getById(id);
-    if (!existing) return false;
+    return await withTransaction(async () => {
+      const existing = await transactionRepo.getById(id);
+      if (!existing) return false;
 
-    // 1. Reverse previous balance
-    const prevChange = existing.type === 'income' ? -existing.amount : existing.amount;
-    await accountRepo.updateBalance(existing.account_id, prevChange);
+      // 1. Reverse previous balance
+      const prevChange = existing.type === 'income' ? -existing.amount : existing.amount;
+      await accountRepo.updateBalance(existing.account_id, prevChange);
 
-    // 2. Prepare update data
-    const updated = { ...existing, ...data };
-    
-    // 3. Update DB
-    const result = await executeSql(
-      'UPDATE transactions SET type = ?, amount = ?, category_id = ?, account_id = ?, date = ?, note = ? WHERE id = ?',
-      [
-        updated.type, 
-        updated.amount, 
-        updated.category_id, 
-        updated.account_id,
-        updated.date, 
-        updated.note || '', 
-        id
-      ]
-    );
+      // 2. Prepare update data
+      const updated = { ...existing, ...data };
 
-    // 4. Apply new balance
-    const newChange = updated.type === 'income' ? updated.amount : -updated.amount;
-    await accountRepo.updateBalance(updated.account_id, newChange);
+      // 3. Update DB
+      const result = await executeSql(
+        'UPDATE transactions SET type = ?, amount = ?, category_id = ?, account_id = ?, date = ?, note = ? WHERE id = ?',
+        [
+          updated.type,
+          updated.amount,
+          updated.category_id,
+          updated.account_id,
+          updated.date,
+          updated.note || '',
+          id
+        ]
+      );
 
-    return result.changes > 0;
+      // 4. Apply new balance
+      const newChange = updated.type === 'income' ? updated.amount : -updated.amount;
+      await accountRepo.updateBalance(updated.account_id, newChange);
+
+      return result.changes > 0;
+    });
   },
 
   // Get total by type for a specific month and year, optionally bounded by account
@@ -131,8 +135,7 @@ export const transactionRepo = {
       FROM transactions 
       WHERE type = ? AND date LIKE ?
     `;
-    // Gunakan wildcard persen di awal dan akhir untuk lebih robust
-    const args: any[] = [type, `%${datePrefix}%`];
+    const args: any[] = [type, `${datePrefix}%`];
     
     if (accountId) {
       query += ` AND account_id = ?`;
@@ -149,43 +152,45 @@ export const transactionRepo = {
     toAccountId: number,
     amount: number,
   ): Promise<boolean> => {
-    // Helper to get or create transfer categories
-    const getTransferCategory = async (type: string, name: string) => {
-      const cat = await fetchOne<{id: number}>('SELECT id FROM categories WHERE name = ? AND type = ?', [name, type]);
-      if (cat) return cat.id;
-      
-      const res = await executeSql(
-        "INSERT INTO categories (name, icon, color, type, is_default) VALUES (?, 'swap-horizontal', '#6B7280', ?, 0)",
-        [name, type]
-      );
-      return res.lastInsertRowId;
-    };
+    return await withTransaction(async () => {
+      // Helper to get or create transfer categories
+      const getTransferCategory = async (type: string, name: string) => {
+        const cat = await fetchOne<{id: number}>('SELECT id FROM categories WHERE name = ? AND type = ?', [name, type]);
+        if (cat) return cat.id;
 
-    const expenseCatId = await getTransferCategory('expense', 'Transfer Keluar');
-    const incomeCatId = await getTransferCategory('income', 'Transfer Masuk');
-    
-    const now = new Date().toISOString();
+        const res = await executeSql(
+          "INSERT INTO categories (name, icon, color, type, is_default) VALUES (?, 'swap-horizontal', '#6B7280', ?, 0)",
+          [name, type]
+        );
+        return res.lastInsertRowId;
+      };
 
-    // Deduct from source account
-    await transactionRepo.create({
-      type: 'expense',
-      amount: amount,
-      category_id: expenseCatId,
-      account_id: fromAccountId,
-      date: now,
-      note: 'Transfer Keluar'
+      const expenseCatId = await getTransferCategory('expense', 'Transfer Keluar');
+      const incomeCatId = await getTransferCategory('income', 'Transfer Masuk');
+
+      const now = new Date().toISOString();
+
+      // Deduct from source account
+      await transactionRepo.create({
+        type: 'expense',
+        amount: amount,
+        category_id: expenseCatId,
+        account_id: fromAccountId,
+        date: now,
+        note: 'Transfer Keluar'
+      });
+
+      // Credit to destination account
+      await transactionRepo.create({
+        type: 'income',
+        amount: amount,
+        category_id: incomeCatId,
+        account_id: toAccountId,
+        date: now,
+        note: 'Transfer Masuk'
+      });
+
+      return true;
     });
-    
-    // Credit to destination account
-    await transactionRepo.create({
-      type: 'income',
-      amount: amount,
-      category_id: incomeCatId,
-      account_id: toAccountId,
-      date: now,
-      note: 'Transfer Masuk'
-    });
-    
-    return true;
   }
 };

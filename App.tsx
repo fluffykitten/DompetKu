@@ -9,7 +9,7 @@ import { CurrencyProvider } from './src/context/CurrencyContext';
 import AppNavigator from './src/navigation/AppNavigator';
 import { initDb } from './src/database/migrations';
 import { SecurityWrapper } from './src/components/SecurityWrapper';
-import './src/i18n';
+import { loadSavedLanguage } from './src/i18n';
 
 // Keep the splash screen visible while we fetch resources
 SplashScreen.preventAutoHideAsync();
@@ -31,8 +31,8 @@ export default function App() {
   useEffect(() => {
     async function prepare() {
       try {
-        // Pre-load database and run migrations
-        await initDb();
+        // Pre-load database migrations and saved language
+        await Promise.all([initDb(), loadSavedLanguage()]);
       } catch (e) {
         console.warn('Database init error:', e);
       } finally {

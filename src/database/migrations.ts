@@ -1,7 +1,7 @@
-import { executeSql, fetchOne } from './db';
+import { executeSql, fetchOne, withTransaction } from './db';
 
 // DB versioning
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const initDb = async (): Promise<void> => {
   console.log('Initializing database...');
@@ -82,6 +82,34 @@ export const initDb = async (): Promise<void> => {
       FOREIGN KEY (category_id) REFERENCES categories (id)
     );
   `);
+
+  // Create pending_transactions table for Notification Auto-Sync
+  await executeSql(`
+    CREATE TABLE IF NOT EXISTS pending_transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      notif_hash TEXT UNIQUE NOT NULL,
+      source_app TEXT NOT NULL,
+      package_name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      amount REAL NOT NULL,
+      merchant TEXT NOT NULL DEFAULT '',
+      raw_title TEXT NOT NULL DEFAULT '',
+      raw_text TEXT NOT NULL DEFAULT '',
+      suggested_account_id INTEGER,
+      suggested_category_id INTEGER,
+      date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (suggested_account_id) REFERENCES accounts (id),
+      FOREIGN KEY (suggested_category_id) REFERENCES categories (id)
+    );
+  `);
+  
+  // Create indexes for faster lookups
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);`);
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_account_id ON transactions(account_id);`);
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_category_id ON transactions(category_id);`);
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_pending_transactions_status ON pending_transactions(status);`);
   
   await runMigrations();
   await seedInitialData();
@@ -90,8 +118,20 @@ export const initDb = async (): Promise<void> => {
 };
 
 const runMigrations = async (): Promise<void> => {
-  // Cleanup duplicate data from previous bug (seed check was broken)
-  await cleanupDuplicates();
+  const versionRow = await fetchOne<{ value: string }>(
+    `SELECT value FROM settings WHERE key = 'version'`
+  );
+  const currentVersion = versionRow ? parseInt(versionRow.value, 10) || 1 : 1;
+
+  if (currentVersion < 2) {
+    // Remap references before deleting duplicate rows so nothing is orphaned
+    await cleanupDuplicates();
+    await executeSql(
+      `INSERT OR REPLACE INTO settings (key, value) VALUES ('version', ?)`,
+      [DB_VERSION.toString()]
+    );
+  }
+
   // Ensure that balances in accounts perfectly mirror the sums of all related transactions
   await recalculateBalances();
 };
@@ -109,23 +149,96 @@ const recalculateBalances = async (): Promise<void> => {
   `);
 };
 
-// Remove duplicate rows, keeping the one with the smallest id
+// Remove duplicate rows safely by remapping references to the kept MIN(id) first
 const cleanupDuplicates = async (): Promise<void> => {
-  // Deduplicate accounts by name+type  
-  await executeSql(`
-    DELETE FROM accounts 
-    WHERE id NOT IN (
-      SELECT MIN(id) FROM accounts GROUP BY name, type
-    )
-  `);
-  
-  // Deduplicate categories by name+type
-  await executeSql(`
-    DELETE FROM categories
-    WHERE id NOT IN (
-      SELECT MIN(id) FROM categories GROUP BY name, type
-    )
-  `);
+  await withTransaction(async () => {
+    // Remap account references to the canonical MIN(id) per (name, type)
+    await executeSql(`
+      UPDATE transactions
+      SET account_id = (
+        SELECT MIN(a2.id)
+        FROM accounts a1
+        JOIN accounts a2 ON a1.name = a2.name AND a1.type = a2.type
+        WHERE a1.id = transactions.account_id
+      )
+      WHERE account_id IN (
+        SELECT id FROM accounts WHERE id NOT IN (SELECT MIN(id) FROM accounts GROUP BY name, type)
+      )
+    `);
+    await executeSql(`
+      UPDATE pending_transactions
+      SET suggested_account_id = (
+        SELECT MIN(a2.id)
+        FROM accounts a1
+        JOIN accounts a2 ON a1.name = a2.name AND a1.type = a2.type
+        WHERE a1.id = pending_transactions.suggested_account_id
+      )
+      WHERE suggested_account_id IN (
+        SELECT id FROM accounts WHERE id NOT IN (SELECT MIN(id) FROM accounts GROUP BY name, type)
+      )
+    `);
+
+    // Deduplicate accounts by name+type
+    await executeSql(`
+      DELETE FROM accounts
+      WHERE id NOT IN (
+        SELECT MIN(id) FROM accounts GROUP BY name, type
+      )
+    `);
+
+    // Remap category references to the canonical MIN(id) per (name, type)
+    await executeSql(`
+      UPDATE transactions
+      SET category_id = (
+        SELECT MIN(c2.id)
+        FROM categories c1
+        JOIN categories c2 ON c1.name = c2.name AND c1.type = c2.type
+        WHERE c1.id = transactions.category_id
+      )
+      WHERE category_id IN (
+        SELECT id FROM categories WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY name, type)
+      )
+    `);
+    await executeSql(`
+      UPDATE quick_buttons
+      SET category_id = (
+        SELECT MIN(c2.id)
+        FROM categories c1
+        JOIN categories c2 ON c1.name = c2.name AND c1.type = c2.type
+        WHERE c1.id = quick_buttons.category_id
+      )
+      WHERE category_id IN (
+        SELECT id FROM categories WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY name, type)
+      )
+    `);
+    await executeSql(`
+      UPDATE pending_transactions
+      SET suggested_category_id = (
+        SELECT MIN(c2.id)
+        FROM categories c1
+        JOIN categories c2 ON c1.name = c2.name AND c1.type = c2.type
+        WHERE c1.id = pending_transactions.suggested_category_id
+      )
+      WHERE suggested_category_id IN (
+        SELECT id FROM categories WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY name, type)
+      )
+    `);
+    // Remove duplicate budget rows that would conflict after remapping
+    await executeSql(`
+      DELETE FROM budgets
+      WHERE category_id IN (
+        SELECT id FROM categories WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY name, type)
+      )
+    `);
+
+    // Deduplicate categories by name+type
+    await executeSql(`
+      DELETE FROM categories
+      WHERE id NOT IN (
+        SELECT MIN(id) FROM categories GROUP BY name, type
+      )
+    `);
+  });
 };
 
 const seedInitialData = async (): Promise<void> => {
@@ -190,19 +303,21 @@ const seedInitialData = async (): Promise<void> => {
 // Export for use in Settings reset button
 export const resetAllData = async (): Promise<void> => {
   console.log('Resetting all data...');
-  // Drop and recreate tables (cleanest reset)
-  await executeSql('DELETE FROM quick_buttons');
-  await executeSql('DELETE FROM budgets');
-  await executeSql('DELETE FROM transactions');
-  await executeSql('DELETE FROM categories');
-  await executeSql('DELETE FROM accounts');
-  await executeSql('DELETE FROM settings');
-  
-  // Reset auto-increment counters
-  await executeSql("DELETE FROM sqlite_sequence WHERE name IN ('accounts','categories','transactions','budgets','quick_buttons')");
-  
-  // Re-seed fresh data
-  await seedInitialData();
+  await withTransaction(async () => {
+    await executeSql('DELETE FROM pending_transactions');
+    await executeSql('DELETE FROM quick_buttons');
+    await executeSql('DELETE FROM budgets');
+    await executeSql('DELETE FROM transactions');
+    await executeSql('DELETE FROM categories');
+    await executeSql('DELETE FROM accounts');
+    await executeSql('DELETE FROM settings');
+
+    // Reset auto-increment counters
+    await executeSql("DELETE FROM sqlite_sequence WHERE name IN ('accounts','categories','transactions','budgets','quick_buttons','pending_transactions')");
+
+    // Re-seed fresh data
+    await seedInitialData();
+  });
   console.log('App data has been reset.');
 };
 

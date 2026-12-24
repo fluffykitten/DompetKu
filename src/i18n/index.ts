@@ -12,30 +12,35 @@ const resources = {
   en: { translation: enTrans },
 };
 
-const initI18n = async () => {
-  let savedLanguage = 'id'; // default
-  try {
-    const lang = await AsyncStorage.getItem(LANGUAGE_KEY);
-    if (lang) {
-      savedLanguage = lang;
-    }
-  } catch (e) {
-    console.error('Failed to load language from storage', e);
-  }
+// Initialize synchronously so React never renders before i18n is ready
+i18n.use(initReactI18next).init({
+  resources,
+  lng: 'id',
+  fallbackLng: 'id',
+  interpolation: {
+    escapeValue: false, // react already safes from xss
+  },
+  compatibilityJSON: 'v4',
+});
 
-  i18n
-    .use(initReactI18next)
-    .init({
-      resources,
-      lng: savedLanguage,
-      fallbackLng: 'id',
-      interpolation: {
-        escapeValue: false, // react already safes from xss
-      },
-      compatibilityJSON: 'v4',
-    });
+let loadLanguagePromise: Promise<void> | null = null;
+
+export const loadSavedLanguage = (): Promise<void> => {
+  if (!loadLanguagePromise) {
+    loadLanguagePromise = (async () => {
+      try {
+        const lang = await AsyncStorage.getItem(LANGUAGE_KEY);
+        if ((lang === 'id' || lang === 'en') && lang !== i18n.language) {
+          await i18n.changeLanguage(lang);
+        }
+      } catch (e) {
+        console.error('Failed to load language from storage', e);
+      }
+    })();
+  }
+  return loadLanguagePromise;
 };
 
-initI18n();
+loadSavedLanguage();
 
 export default i18n;

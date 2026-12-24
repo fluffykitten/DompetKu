@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { 
-  View, Text, StyleSheet, TouchableOpacity, Modal, 
-  FlatList, Dimensions 
+import {
+  View, Text, StyleSheet, TouchableOpacity, Modal,
+  FlatList, useWindowDimensions
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -10,8 +10,6 @@ import { Typography } from '../theme/typography';
 import { Account, AccountType } from '../types';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTranslation } from 'react-i18next';
-
-const { height } = Dimensions.get('window');
 
 interface AccountPickerProps {
   accounts: Account[];
@@ -30,6 +28,7 @@ export default function AccountPicker({
 }: AccountPickerProps) {
   const { colors } = useTheme();
   const { t } = useTranslation();
+  const { height } = useWindowDimensions();
   const [modalVisible, setModalVisible] = useState(false);
   const { formatCurrency } = useCurrency();
 
@@ -98,7 +97,7 @@ export default function AccountPicker({
             activeOpacity={1} 
             onPress={() => setModalVisible(false)} 
           />
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, maxHeight: height * 0.6 }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.borderLight }]}>
               <Text style={[styles.modalTitle, Typography.h4, { color: colors.text }]}>
                 {t('common.account')}
@@ -129,7 +128,7 @@ export default function AccountPicker({
                   <View style={styles.listItemTextContainer}>
                     <Text style={[styles.listItemName, { color: colors.text }]}>
                       {item.name}
-                      {item.is_default === 1 && <Text style={[styles.defaultBadge, { color: colors.primary }]}>  (Utama)</Text>}
+                      {item.is_default === 1 && <Text style={[styles.defaultBadge, { color: colors.primary }]}>  ({t('common.default')})</Text>}
                     </Text>
                     <Text style={[styles.listItemType, { color: colors.textSecondary }]}>
                       {getAccountTypeLabel(item.type)} • {formatCurrency(item.balance)}
@@ -203,7 +202,6 @@ const styles = StyleSheet.create({
   modalContent: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: height * 0.6,
     minHeight: 300,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -2 },

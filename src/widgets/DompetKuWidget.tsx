@@ -4,7 +4,6 @@ import { Transaction } from '../types';
 
 interface DompetKuWidgetProps {
   transactions: Transaction[];
-  totalBalance: number;
   formattedBalance: string;
   formattedAmounts: string[];
   showQuickActions?: boolean;
@@ -55,7 +54,6 @@ const PALETTE = {
 
 export function DompetKuWidget({ 
   transactions = [], 
-  totalBalance = 0,
   formattedBalance = '',
   formattedAmounts = [],
   showQuickActions = true,
@@ -139,7 +137,7 @@ export function DompetKuWidget({
           ) : (
             <FlexWidget style={{ flexDirection: 'column' }}>
               {transactions.slice(0, 3).map((tx, idx) => (
-                 <FlexWidget key={idx} style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                 <FlexWidget key={tx.id} style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
                    <FlexWidget style={{ flex: 1, marginRight: 8 }}>
                      <TextWidget 
                         text={tx.note || tx.category_name || labels.transactionFallback} 

@@ -15,6 +15,10 @@ import { useTransactions } from '../hooks/useTransactions';
 import { useCategories } from '../hooks/useCategories';
 import { useAccounts } from '../hooks/useAccounts';
 import { quickButtonRepo } from '../database/repositories/quickButtonRepo';
+import { pendingTransactionRepo } from '../database/repositories/pendingTransactionRepo';
+import { withTransaction } from '../database/db';
+import { toLocalISOString } from '../utils/dateUtils';
+import { useCurrency } from '../context/CurrencyContext';
 import { TransactionType } from '../types';
 import { useTranslation } from 'react-i18next';
 
@@ -29,7 +33,9 @@ export default function AddTransactionScreen() {
   const navigation = useNavigation();
   const route = useRoute<AddTransactionRouteProp>();
   const initialTransaction = route.params?.transaction;
-  const { t } = useTranslation();
+  const pendingTransactionId = route.params?.pendingTransactionId;
+  const { t, i18n } = useTranslation();
+  const { currency } = useCurrency();
 
   const [type, setType] = useState<TransactionType>(initialTransaction?.type || 'expense');
   const [amount, setAmount] = useState(initialTransaction?.amount?.toString() || '');
@@ -47,8 +53,8 @@ export default function AddTransactionScreen() {
   const [errors, setErrors] = useState<{amount?: string, category?: string, account?: string}>({});
 
   const { addTransaction, editTransaction } = useTransactions();
-  const { categories, loading: catsLoading } = useCategories(type);
-  const { accounts, loading: accsLoading } = useAccounts();
+  const { categories } = useCategories(type);
+  const { accounts } = useAccounts();
 
   // Set default account if available and none selected
   useEffect(() => {
@@ -65,13 +71,13 @@ export default function AddTransactionScreen() {
   // Set dynamic header title
   useEffect(() => {
     navigation.setOptions({
-      title: initialTransaction ? t('transactions.editTransaction') : (type === 'income' ? t('common.income') : t('common.expense')),
+      title: initialTransaction?.id ? t('transactions.editTransaction') : (type === 'income' ? t('common.income') : t('common.expense')),
       headerStyle: {
         backgroundColor: type === 'income' ? colors.income : colors.expense,
       },
       headerTintColor: '#ffffff',
     });
-  }, [type, navigation, colors]);
+  }, [type, navigation, colors, initialTransaction?.id, t]);
 
   const handleTypeChange = (newType: TransactionType) => {
     if (type !== newType) {
@@ -90,24 +96,25 @@ export default function AddTransactionScreen() {
   const validate = () => {
     const newErrors: any = {};
     if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
-      newErrors.amount = 'Masukkan jumlah yang valid';
+      newErrors.amount = t('transactions.amountRequired');
     }
     if (!categoryId) {
-      newErrors.category = 'Pilih kategori transaksi';
+      newErrors.category = t('transactions.categoryRequired');
     }
     if (!accountId) {
-      newErrors.account = 'Pilih akun pembayaran';
+      newErrors.account = t('transactions.accountRequired');
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const handleSave = async () => {
-    if (!validate()) return;
+    if (!validate() || isSubmitting) return;
     
     setIsSubmitting(true);
     try {
       const numAmount = Number(amount);
+      const localDateStr = toLocalISOString(date);
       
       if (initialTransaction?.id) {
         await editTransaction(initialTransaction.id, {
@@ -115,57 +122,80 @@ export default function AddTransactionScreen() {
           amount: numAmount,
           category_id: categoryId!,
           account_id: accountId!,
-          date: date.toISOString(),
+          date: localDateStr,
           note: note.trim()
         });
       } else {
-        // 1. Add Transaction
-        await addTransaction({
-          type,
-          amount: numAmount,
-          category_id: categoryId!,
-          account_id: accountId!,
-          date: date.toISOString(),
-          note: note.trim()
-        });
-        
-        // 2. Add Quick Button if checked
-        if (saveAsQuickButton) {
-          const cat = categories.find(c => c.id === categoryId);
-          if (cat) {
-            const btnName = note.trim() ? note.trim() : cat.name;
-            await quickButtonRepo.create({
-              name: btnName.substring(0, 15),
-              amount: numAmount,
-              type: type,
-              category_id: categoryId!,
-              icon: cat.icon,
-              color: cat.color
-            });
+        await withTransaction(async () => {
+          // 1. Add Transaction
+          await addTransaction({
+            type,
+            amount: numAmount,
+            category_id: categoryId!,
+            account_id: accountId!,
+            date: localDateStr,
+            note: note.trim()
+          });
+
+          // 2. Mark pending notification transaction as approved if opened from Pending Inbox
+          if (pendingTransactionId) {
+            await pendingTransactionRepo.markApproved(pendingTransactionId);
           }
-        }
+          
+          // 3. Add Quick Button if checked
+          if (saveAsQuickButton) {
+            const cat = categories.find(c => c.id === categoryId);
+            if (cat) {
+              const btnName = note.trim() ? note.trim() : cat.name;
+              await quickButtonRepo.create({
+                name: btnName.substring(0, 15),
+                amount: numAmount,
+                type: type,
+                category_id: categoryId!,
+                icon: cat.icon,
+                color: cat.color
+              });
+            }
+          }
+        });
       }
       
       navigation.goBack();
     } catch (error: any) {
-      Alert.alert('Error', error.message || 'Gagal menyimpan transaksi');
+      Alert.alert(t('common.error'), error?.message || t('transactions.saveFailed'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const formatAmountInput = (text: string) => {
-    const numericStr = text.replace(/[^0-9]/g, '');
-    setAmount(numericStr);
+    // Preserve decimal separator from calculator outputs while stripping group separators
+    const sep = currency.decimalSeparator;
+    const grp = currency.groupSeparator;
+    let cleaned = grp ? text.split(grp).join('') : text;
+    if (sep && sep !== '.') {
+      cleaned = cleaned.replace(sep, '.');
+    }
+    cleaned = cleaned.replace(/[^0-9.]/g, '');
+    const firstDot = cleaned.indexOf('.');
+    if (firstDot !== -1) {
+      cleaned = cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+    }
+    setAmount(cleaned);
   };
 
-  const displayAmount = amount ? 
-    new Intl.NumberFormat('id-ID').format(Number(amount)) : '';
+  const formatLocale = currency.groupSeparator === ',' ? 'en-US' : 'id-ID';
+  const displayAmount = (() => {
+    if (!amount) return '';
+    const [intPart, decPart] = amount.split('.');
+    const formattedInt = intPart ? new Intl.NumberFormat(formatLocale).format(Number(intPart)) : '0';
+    return decPart !== undefined ? `${formattedInt}${currency.decimalSeparator}${decPart}` : formattedInt;
+  })();
 
   return (
     <KeyboardAvoidingView 
       style={[styles.container, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
+      behavior="padding"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 80}
     >
       <ScrollView 
@@ -208,7 +238,7 @@ export default function AddTransactionScreen() {
 
         {/* Amount Input */}
         <View style={[styles.amountContainer, { backgroundColor: colors.surface }]}>
-          <Text style={[styles.currencyLabel, { color: type === 'income' ? colors.income : colors.expense }]}>Rp</Text>
+          <Text style={[styles.currencyLabel, { color: type === 'income' ? colors.income : colors.expense }]}>{currency.symbol}</Text>
           <TextInput
             style={[
               styles.amountInput, 
@@ -258,11 +288,12 @@ export default function AddTransactionScreen() {
             >
               <MaterialCommunityIcons name="calendar" size={20} color={colors.textSecondary} style={styles.inputIcon} />
               <Text style={[styles.inputText, { color: colors.text }]}>
-                {(() => {
-                  const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-                  const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-                  return `${days[date.getDay()]}, ${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
-                })()}
+                {date.toLocaleDateString(i18n.language === 'id' ? 'id-ID' : 'en-US', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                })}
               </Text>
             </TouchableOpacity>
           </View>
@@ -286,7 +317,7 @@ export default function AddTransactionScreen() {
                 style={[styles.textInput, { color: colors.text }]}
                 value={note}
                 onChangeText={setNote}
-                placeholder="Tulis catatan di sini"
+                placeholder={t('transactions.notePlaceholder')}
                 placeholderTextColor={colors.textLight}
                 maxLength={50}
               />
@@ -297,9 +328,9 @@ export default function AddTransactionScreen() {
           {!initialTransaction?.id && (
             <View style={styles.switchGroup}>
               <View style={{ flex: 1, paddingRight: 16 }}>
-                <Text style={[styles.switchTitle, { color: colors.text }]}>Simpan sebagai Akses Cepat</Text>
+                <Text style={[styles.switchTitle, { color: colors.text }]}>{t('transactions.saveAsQuickAction')}</Text>
                 <Text style={[styles.switchSubtitle, { color: colors.textSecondary }]}>
-                  Muncul di Dashboard untuk kemudahan di masa depan
+                  {t('transactions.saveAsQuickActionDesc')}
                 </Text>
               </View>
               <Switch

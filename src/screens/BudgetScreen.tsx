@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+import {
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert,
   Modal, TextInput, KeyboardAvoidingView, Platform, RefreshControl
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -12,7 +12,6 @@ import { Typography } from '../theme/typography';
 import { useBudgets } from '../hooks/useBudgets';
 import { useCategories } from '../hooks/useCategories';
 import { useCurrency } from '../context/CurrencyContext';
-import { Category } from '../types';
 import { useTranslation } from 'react-i18next';
 
 import BudgetProgressBar from '../components/BudgetProgressBar';
@@ -23,19 +22,19 @@ export default function BudgetScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
   const { t, i18n } = useTranslation();
-  const { formatCurrency } = useCurrency();
+  const { currency } = useCurrency();
+  const formatLocale = currency.groupSeparator === ',' ? 'en-US' : 'id-ID';
 
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   
-  const { 
-    budgets, 
-    totalBudget, 
-    totalSpent, 
+  const {
+    budgets,
+    totalBudget,
+    totalSpent,
     loading: budgetsLoading,
     refreshBudgets,
     saveBudget,
-    deleteBudget
   } = useBudgets(currentMonth, currentYear);
   
   // Budgets only apply to expenses
@@ -43,6 +42,7 @@ export default function BudgetScreen() {
 
   // Modal State
   const [modalVisible, setModalVisible] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [amountInput, setAmountInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -79,29 +79,46 @@ export default function BudgetScreen() {
   });
 
   const handleOpenAddModal = () => {
+    setIsEditing(false);
     setSelectedCategoryId(null);
     setAmountInput('');
     setModalVisible(true);
   };
 
   const handleOpenEditModal = (categoryId: number, currentAmount: number) => {
+    setIsEditing(true);
     setSelectedCategoryId(categoryId);
     setAmountInput(currentAmount.toString());
     setModalVisible(true);
   };
 
   const formatAmountInput = (text: string) => {
-    const numericStr = text.replace(/[^0-9]/g, '');
-    setAmountInput(numericStr);
+    const sep = currency.decimalSeparator;
+    const grp = currency.groupSeparator;
+    let cleaned = grp ? text.split(grp).join('') : text;
+    if (sep && sep !== '.') {
+      cleaned = cleaned.replace(sep, '.');
+    }
+    cleaned = cleaned.replace(/[^0-9.]/g, '');
+    const firstDot = cleaned.indexOf('.');
+    if (firstDot !== -1) {
+      cleaned = cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+    }
+    setAmountInput(cleaned);
   };
 
+  const displayAmount = (() => {
+    if (!amountInput) return '';
+    const [intPart, decPart] = amountInput.split('.');
+    const formattedInt = intPart ? new Intl.NumberFormat(formatLocale).format(Number(intPart)) : '0';
+    return decPart !== undefined ? `${formattedInt}${currency.decimalSeparator}${decPart}` : formattedInt;
+  })();
+
   const handleSaveBudget = async () => {
-    if (!selectedCategoryId) return;
+    if (!selectedCategoryId || isSubmitting) return;
     
     setIsSubmitting(true);
     try {
-      // Regardless if 0 or more, just save it for the current month!
-      // This enforces history properly. Deleting history row is bad.
       await saveBudget({
         category_id: selectedCategoryId,
         amount: Number(amountInput || 0),
@@ -109,8 +126,8 @@ export default function BudgetScreen() {
         year: currentYear
       });
       setModalVisible(false);
-    } catch (error) {
-      console.error(error);
+    } catch (error: any) {
+      Alert.alert(t('common.error'), error?.message || t('budget.saveFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -204,28 +221,28 @@ export default function BudgetScreen() {
         visible={modalVisible}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={() => { if (!isSubmitting) setModalVisible(false); }}
       >
         <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <TouchableOpacity 
             style={styles.modalBackdrop} 
             activeOpacity={1} 
-            onPress={() => setModalVisible(false)} 
+            onPress={() => { if (!isSubmitting) setModalVisible(false); }} 
           />
           <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
             <View style={[styles.modalHeaderBorder, { borderBottomColor: colors.borderLight }]}>
               <Text style={[Typography.h4, { color: colors.text }]}>
-                {selectedCategoryId ? t('budget.editBudget') : t('budget.addBudget')}
+                {isEditing ? t('budget.editBudget') : t('budget.addBudget')}
               </Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <TouchableOpacity onPress={() => { if (!isSubmitting) setModalVisible(false); }} disabled={isSubmitting}>
                 <MaterialCommunityIcons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <View style={styles.modalBody}>
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
               <CategoryPicker 
                 categories={categories}
                 selectedCategoryId={selectedCategoryId}
@@ -235,14 +252,15 @@ export default function BudgetScreen() {
 
               <Text style={[styles.label, { color: colors.textSecondary }]}>{t('common.amount')}</Text>
               <View style={[styles.inputContainer, { backgroundColor: colors.inputBackground }]}>
-                <Text style={[Typography.h3, { color: colors.textSecondary, marginRight: 8 }]}>Rp</Text>
+                <Text style={[Typography.h3, { color: colors.textSecondary, marginRight: 8 }]}>{currency.symbol}</Text>
                 <TextInput
                   style={[Typography.h3, styles.amountInput, { color: colors.text }]}
-                  value={amountInput ? new Intl.NumberFormat('id-ID').format(Number(amountInput)) : ''}
+                  value={displayAmount}
                   onChangeText={formatAmountInput}
                   keyboardType="numeric"
                   placeholder="0"
                   placeholderTextColor={colors.textLight}
+                  maxLength={15}
                 />
                 <TouchableOpacity 
                   style={{ padding: 8 }} 
@@ -252,7 +270,7 @@ export default function BudgetScreen() {
                 </TouchableOpacity>
               </View>
               <Text style={[Typography.caption, { color: colors.textLight, marginTop: 4 }]}>
-                (Set 0 {t('budget.deleteConfirmTitle')})
+                {t('budget.deleteHint')}
               </Text>
 
               <TouchableOpacity 
@@ -268,7 +286,7 @@ export default function BudgetScreen() {
                   {isSubmitting ? '...' : t('common.save')}
                 </Text>
               </TouchableOpacity>
-            </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Dimensions, KeyboardAvoidingView, Platform 
+import {
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,11 +16,12 @@ import { useAccounts } from '../hooks/useAccounts';
 import { useCategories } from '../hooks/useCategories';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { transactionRepo } from '../database/repositories/transactionRepo';
+import { categoryRepo } from '../database/repositories/categoryRepo';
+import { withTransaction } from '../database/db';
+import { toLocalISOString } from '../utils/dateUtils';
 import CalculatorModal from '../components/CalculatorModal';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
-
-const { width } = Dimensions.get('window');
 
 const PRESET_CURRENCIES = [
   { code: 'IDR', symbol: 'Rp', position: 'left' as CurrencyPosition, decimalSeparator: ',', groupSeparator: '.' },
@@ -36,10 +37,11 @@ export default function OnboardingScreen() {
   const { t, i18n } = useTranslation();
   const { setCurrency } = useCurrency();
   
-  const { accounts, updateAccount, deleteAccount } = useAccounts();
+  const { accounts, deleteAccount } = useAccounts();
   const { categories, deleteCategory } = useCategories();
 
   const [step, setStep] = useState(1);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form states
   const [profileName, setProfileName] = useState('');
@@ -62,41 +64,87 @@ export default function OnboardingScreen() {
     i18n.changeLanguage(lang);
   };
 
+  const parseBalanceInput = (raw: string, curr: CurrencySetting): number => {
+    const trimmed = raw.trim();
+    if (!trimmed) return 0;
+    const escapedGroup = curr.groupSeparator.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const withoutGroup = escapedGroup ? trimmed.replace(new RegExp(escapedGroup, 'g'), '') : trimmed;
+    const normalized = curr.decimalSeparator === '.'
+      ? withoutGroup
+      : withoutGroup.replace(curr.decimalSeparator, '.');
+    const num = parseFloat(normalized.replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  };
+
+  const handleDeleteAccount = async (id: number) => {
+    try {
+      await deleteAccount(id);
+      setBalances((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
+  const handleDeleteCategory = async (id: number) => {
+    try {
+      await deleteCategory(id);
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
   const handleNext = async () => {
-    if (step === 1) {
-      // Step 1: Language & Currency
-      await AsyncStorage.setItem('@dompetku_language', i18n.language);
-      await setCurrency(selectedCurrency);
-      setStep(2);
-    } else if (step === 2) {
-      // Step 2: Name
-      if (!profileName.trim()) return;
-      await AsyncStorage.setItem('@dompetku_profile_name', profileName.trim());
-      setStep(3);
-    } else if (step === 3) {
-      // Step 3: Balances
-      const incomeCat = categories.find(c => c.type === 'income');
-      if (incomeCat) {
-        for (const acc of accounts) {
-          const balStr = balances[acc.id] || '0';
-          const balNum = parseFloat(balStr.replace(/[^\d.-]/g, ''));
-          if (!isNaN(balNum) && balNum > 0) {
-            await transactionRepo.create({
-              account_id: acc.id,
-              category_id: incomeCat.id,
-              amount: balNum,
-              type: 'income',
-              note: i18n.language === 'id' ? 'Saldo Awal' : 'Starting Balance',
-              date: new Date().toISOString(),
-            });
-          }
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      if (step === 1) {
+        await AsyncStorage.setItem('@dompetku_language', i18n.language);
+        await setCurrency(selectedCurrency);
+        setStep(2);
+      } else if (step === 2) {
+        if (!profileName.trim()) return;
+        await AsyncStorage.setItem('@dompetku_profile_name', profileName.trim());
+        setStep(3);
+      } else if (step === 3) {
+        // Defer creating starting-balance transactions until Finish so Back/Next never duplicates them
+        setStep(4);
+      } else if (step === 4) {
+        const incomeCats = await categoryRepo.getAll('income');
+        const incomeCat = incomeCats[0];
+        const hasStartingBalance = accounts.some((acc) => parseBalanceInput(balances[acc.id] || '', selectedCurrency) > 0);
+        if (hasStartingBalance && !incomeCat) {
+          Alert.alert(t('common.error'), t('transactions.categoryRequired'));
+          return;
         }
+        if (incomeCat) {
+          const nowLocal = toLocalISOString(new Date());
+          await withTransaction(async () => {
+            for (const acc of accounts) {
+              const balNum = parseBalanceInput(balances[acc.id] || '', selectedCurrency);
+              if (balNum > 0) {
+                await transactionRepo.create({
+                  account_id: acc.id,
+                  category_id: incomeCat.id,
+                  amount: balNum,
+                  type: 'income',
+                  note: i18n.language === 'id' ? 'Saldo Awal' : 'Starting Balance',
+                  date: nowLocal,
+                });
+              }
+            }
+          });
+        }
+        await AsyncStorage.setItem('@dompetku_has_onboarded', 'true');
+        navigation.replace('MainTabs');
       }
-      setStep(4);
-    } else if (step === 4) {
-      // Step 4: Finish
-      await AsyncStorage.setItem('@dompetku_has_onboarded', 'true');
-      navigation.replace('MainTabs');
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -219,7 +267,7 @@ export default function OnboardingScreen() {
                 <MaterialCommunityIcons name={acc.icon as any} size={20} color={acc.color} />
               </View>
               <Text style={[Typography.body, { color: colors.text, flex: 1, fontWeight: 'bold' }]}>{acc.name}</Text>
-              <TouchableOpacity onPress={() => deleteAccount(acc.id)}>
+              <TouchableOpacity onPress={() => handleDeleteAccount(acc.id)}>
                 <MaterialCommunityIcons name="trash-can-outline" size={20} color={colors.danger} />
               </TouchableOpacity>
             </View>
@@ -237,7 +285,7 @@ export default function OnboardingScreen() {
                   keyboardType="numeric"
                 />
                 <TouchableOpacity 
-                  style={{ padding: 8, marginLeft: 8, marginBottom: 40 }} 
+                  style={{ padding: 8, marginLeft: 8 }} 
                   onPress={() => setCalcAccountId(acc.id)}
                 >
                   <MaterialCommunityIcons name="calculator" size={28} color={colors.primary} />
@@ -270,7 +318,7 @@ export default function OnboardingScreen() {
             <View key={cat.id} style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.borderLight }]}>
               <MaterialCommunityIcons name={cat.icon as any} size={16} color={cat.color} style={{ marginRight: 6 }} />
               <Text style={{ color: colors.text, fontSize: 13, marginRight: 8 }}>{cat.name}</Text>
-              <TouchableOpacity onPress={() => deleteCategory(cat.id)}>
+              <TouchableOpacity onPress={() => handleDeleteCategory(cat.id)}>
                 <MaterialCommunityIcons name="close-circle" size={16} color={colors.textLight} />
               </TouchableOpacity>
             </View>
@@ -285,7 +333,7 @@ export default function OnboardingScreen() {
             <View key={cat.id} style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.borderLight }]}>
               <MaterialCommunityIcons name={cat.icon as any} size={16} color={cat.color} style={{ marginRight: 6 }} />
               <Text style={{ color: colors.text, fontSize: 13, marginRight: 8 }}>{cat.name}</Text>
-              <TouchableOpacity onPress={() => deleteCategory(cat.id)}>
+              <TouchableOpacity onPress={() => handleDeleteCategory(cat.id)}>
                 <MaterialCommunityIcons name="close-circle" size={16} color={colors.textLight} />
               </TouchableOpacity>
             </View>
@@ -295,7 +343,7 @@ export default function OnboardingScreen() {
     </View>
   );
 
-  const isNextDisabled = step === 2 && !profileName.trim();
+  const isNextDisabled = isSubmitting || (step === 2 && !profileName.trim());
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>

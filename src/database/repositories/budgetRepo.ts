@@ -18,6 +18,7 @@ export const budgetRepo = {
           (SELECT SUM(amount) 
            FROM transactions t 
            WHERE t.category_id = b.category_id 
+             AND t.type = 'expense'
              AND t.date LIKE ?), 
           0
         ) as spent,
@@ -29,7 +30,7 @@ export const budgetRepo = {
       ORDER BY spent DESC, b.amount DESC
     `;
     
-    return await fetchAll<Budget>(query, [`%${datePrefix}%`, targetVal]);
+    return await fetchAll<Budget>(query, [`${datePrefix}%`, targetVal]);
   },
 
   getById: async (id: number): Promise<Budget | null> => {
@@ -37,27 +38,14 @@ export const budgetRepo = {
   },
 
   createOrUpdate: async (budget: Omit<Budget, 'id' | 'spent' | 'category_name' | 'category_icon' | 'category_color'>): Promise<boolean> => {
-    // Check if it exists
-    const existing = await fetchOne<Budget>(
-      'SELECT id FROM budgets WHERE category_id = ? AND month = ? AND year = ?',
-      [budget.category_id, budget.month, budget.year]
+    const result = await executeSql(
+      `INSERT INTO budgets (category_id, amount, month, year)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(category_id, month, year)
+       DO UPDATE SET amount = excluded.amount`,
+      [budget.category_id, budget.amount, budget.month, budget.year]
     );
-
-    if (existing) {
-      // Update
-      const result = await executeSql(
-        'UPDATE budgets SET amount = ? WHERE id = ?',
-        [budget.amount, existing.id]
-      );
-      return result.changes > 0;
-    } else {
-      // Insert
-      const result = await executeSql(
-        'INSERT INTO budgets (category_id, amount, month, year) VALUES (?, ?, ?, ?)',
-        [budget.category_id, budget.amount, budget.month, budget.year]
-      );
-      return result.changes > 0;
-    }
+    return result.changes > 0;
   },
 
   delete: async (id: number): Promise<boolean> => {

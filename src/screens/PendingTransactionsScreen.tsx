@@ -1,0 +1,502 @@
+import React, { useCallback, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  TouchableOpacity,
+  Alert,
+  RefreshControl,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useTranslation } from 'react-i18next';
+
+import { useTheme } from '../theme/ThemeContext';
+import { Typography } from '../theme/typography';
+import { useCurrency } from '../context/CurrencyContext';
+import { RootStackParamList } from '../navigation/AppNavigator';
+import { PendingTransaction } from '../types';
+import { pendingTransactionRepo } from '../database/repositories/pendingTransactionRepo';
+import {
+  getProviderMeta,
+  syncPendingNotifications,
+} from '../services/notificationSyncService';
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+
+const FALLBACK_PROVIDER = {
+  label: 'Notification',
+  color: '#6B7280',
+  icon: 'bell-outline',
+};
+
+export default function PendingTransactionsScreen() {
+  const { colors } = useTheme();
+  const { t, i18n } = useTranslation();
+  const { formatCurrency } = useCurrency();
+  const navigation = useNavigation<NavigationProp>();
+
+  const [items, setItems] = useState<PendingTransaction[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyIds, setBusyIds] = useState<Record<number, boolean>>({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const loadPending = useCallback(async () => {
+    try {
+      await syncPendingNotifications();
+      const list = await pendingTransactionRepo.getPending();
+      setItems(list);
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  }, [t]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPending();
+    }, [loadPending])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await loadPending();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleEdit = (item: PendingTransaction) => {
+    navigation.navigate('AddTransaction', {
+      pendingTransactionId: item.id,
+      transaction: {
+        type: item.type,
+        amount: item.amount,
+        account_id: item.account_name ? item.suggested_account_id ?? undefined : undefined,
+        category_id: item.category_name ? item.suggested_category_id ?? undefined : undefined,
+        date: item.date,
+        note: item.merchant,
+      },
+    });
+  };
+
+  const isItemApprovable = (item: PendingTransaction) =>
+    Boolean(item.suggested_account_id && item.account_name && item.suggested_category_id && item.category_name);
+
+  const handleApprove = async (item: PendingTransaction) => {
+    if (busyIds[item.id] || bulkBusy) return;
+    if (!isItemApprovable(item)) {
+      Alert.alert(t('common.error'), t('autoSync.missingMapping'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('common.edit'), onPress: () => handleEdit(item) },
+      ]);
+      return;
+    }
+
+    setBusyIds((prev) => ({ ...prev, [item.id]: true }));
+    try {
+      const txId = await pendingTransactionRepo.approveTransaction(item);
+      if (txId) {
+        setItems((prev) => prev.filter((p) => p.id !== item.id));
+      } else {
+        await loadPending();
+      }
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setBusyIds((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const handleDismiss = async (item: PendingTransaction) => {
+    if (busyIds[item.id] || bulkBusy) return;
+    setBusyIds((prev) => ({ ...prev, [item.id]: true }));
+    try {
+      await pendingTransactionRepo.markDismissed(item.id);
+      setItems((prev) => prev.filter((p) => p.id !== item.id));
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setBusyIds((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const handleApproveAll = () => {
+    if (bulkBusy) return;
+    const approvableCount = items.filter(isItemApprovable).length;
+    if (approvableCount === 0) {
+      Alert.alert(t('common.error'), t('autoSync.missingMapping'));
+      return;
+    }
+    Alert.alert(
+      t('autoSync.approveAll'),
+      t('autoSync.approveAllConfirm', { count: approvableCount }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('autoSync.approveAll'),
+          onPress: async () => {
+            setBulkBusy(true);
+            try {
+              const latest = await pendingTransactionRepo.getPending();
+              let approved = 0;
+              for (const item of latest) {
+                if (isItemApprovable(item)) {
+                  const txId = await pendingTransactionRepo.approveTransaction(item);
+                  if (txId) approved += 1;
+                }
+              }
+              Alert.alert(
+                t('common.success'),
+                t('autoSync.approvedAllResult', { approved })
+              );
+            } catch (e: any) {
+              Alert.alert(t('common.error'), e?.message || t('common.error'));
+            } finally {
+              await loadPending();
+              setBulkBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDismissAll = () => {
+    if (bulkBusy) return;
+    Alert.alert(
+      t('autoSync.dismissAll'),
+      t('autoSync.dismissAllConfirm', { count: items.length }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('autoSync.dismissAll'),
+          style: 'destructive',
+          onPress: async () => {
+            setBulkBusy(true);
+            try {
+              await pendingTransactionRepo.dismissAllPending();
+              setItems([]);
+            } catch (e: any) {
+              Alert.alert(t('common.error'), e?.message || t('common.error'));
+            } finally {
+              setBulkBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const locale = i18n.language === 'id' ? 'id-ID' : 'en-US';
+
+  const renderItem = ({ item }: { item: PendingTransaction }) => {
+    const provider = getProviderMeta(item.source_app) || FALLBACK_PROVIDER;
+    const isIncome = item.type === 'income';
+    const amountColor = isIncome ? colors.income : colors.expense;
+    const isBusy = Boolean(busyIds[item.id]) || bulkBusy;
+    const formattedDate = new Date(item.date).toLocaleString(locale, {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    return (
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.borderLight },
+          isBusy && { opacity: 0.6 },
+        ]}
+      >
+        <View style={styles.cardHeader}>
+          <View style={[styles.providerBadge, { backgroundColor: provider.color + '1A' }]}>
+            <MaterialCommunityIcons
+              name={provider.icon as any}
+              size={14}
+              color={provider.color}
+              style={{ marginRight: 5 }}
+            />
+            <Text style={[styles.providerText, { color: provider.color }]}>
+              {provider.label}
+            </Text>
+          </View>
+          <Text style={[Typography.caption, { color: colors.textLight }]}>
+            {formattedDate}
+          </Text>
+        </View>
+
+        <View style={styles.amountRow}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={[Typography.body, { color: colors.text, fontWeight: '700' }]} numberOfLines={1}>
+              {item.merchant || item.raw_title}
+            </Text>
+            {(item.raw_title || item.raw_text) ? (
+              <Text
+                style={[Typography.caption, { color: colors.textSecondary, marginTop: 3 }]}
+                numberOfLines={2}
+              >
+                {item.raw_text || item.raw_title}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={[Typography.h4, { color: amountColor, fontWeight: '800' }]}>
+            {isIncome ? '+' : '-'}
+            {formatCurrency(item.amount)}
+          </Text>
+        </View>
+
+        <View style={styles.chipRow}>
+          <View style={[styles.chip, { backgroundColor: colors.background }]}>
+            <MaterialCommunityIcons
+              name="wallet-outline"
+              size={13}
+              color={item.account_color || colors.textSecondary}
+              style={{ marginRight: 4 }}
+            />
+            <Text style={[styles.chipText, { color: colors.textSecondary }]}>
+              {item.account_name || '—'}
+            </Text>
+          </View>
+          <View style={[styles.chip, { backgroundColor: colors.background }]}>
+            <MaterialCommunityIcons
+              name={(item.category_icon as any) || 'tag-outline'}
+              size={13}
+              color={item.category_color || colors.textSecondary}
+              style={{ marginRight: 4 }}
+            />
+            <Text style={[styles.chipText, { color: colors.textSecondary }]}>
+              {item.category_name || '—'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={[styles.actionsRow, { borderTopColor: colors.borderLight }]}>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => handleDismiss(item)}
+            disabled={isBusy}
+          >
+            <MaterialCommunityIcons name="close" size={16} color={colors.textSecondary} />
+            <Text style={[styles.actionBtnText, { color: colors.textSecondary }]}>
+              {t('autoSync.dismiss')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => handleEdit(item)}
+            disabled={isBusy}
+          >
+            <MaterialCommunityIcons name="pencil-outline" size={16} color={colors.primary} />
+            <Text style={[styles.actionBtnText, { color: colors.primary }]}>
+              {t('common.edit')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.approveBtn, { backgroundColor: colors.primary }]}
+            onPress={() => handleApprove(item)}
+            disabled={isBusy}
+          >
+            <MaterialCommunityIcons name="check" size={16} color="#fff" />
+            <Text style={[styles.actionBtnText, { color: '#fff' }]}>
+              {t('autoSync.approve')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView
+      edges={['bottom', 'left', 'right']}
+      style={[styles.container, { backgroundColor: colors.background }]}
+    >
+      {items.length > 0 && (
+        <View style={[styles.bulkBar, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
+          <Text style={[Typography.bodySmall, { color: colors.textSecondary, fontWeight: '600' }]}>
+            {t('autoSync.pendingInboxDesc', { count: items.length })}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <TouchableOpacity onPress={handleDismissAll} disabled={bulkBusy}>
+              <Text style={{ color: colors.expense, fontSize: 13, fontWeight: '600' }}>
+                {t('autoSync.dismissAll')}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleApproveAll} disabled={bulkBusy}>
+              <Text style={{ color: colors.primary, fontSize: 13, fontWeight: '700' }}>
+                {t('autoSync.approveAll')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      <FlatList
+        data={items}
+        keyExtractor={(item) => item.id.toString()}
+        renderItem={renderItem}
+        contentContainerStyle={
+          items.length === 0 ? styles.emptyContainer : styles.listContent
+        }
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <View style={[styles.emptyIcon, { backgroundColor: colors.primary + '15' }]}>
+              <MaterialCommunityIcons
+                name="check-all"
+                size={36}
+                color={colors.primary}
+              />
+            </View>
+            <Text style={[Typography.h4, { color: colors.text, marginTop: 14 }]}>
+              {t('autoSync.emptyTitle')}
+            </Text>
+            <Text
+              style={[
+                Typography.bodySmall,
+                { color: colors.textSecondary, textAlign: 'center', marginTop: 6 },
+              ]}
+            >
+              {t('autoSync.emptyDesc')}
+            </Text>
+            <TouchableOpacity
+              style={[styles.settingsBtn, { backgroundColor: colors.primary }]}
+              onPress={() => navigation.navigate('AutoSyncSettings')}
+            >
+              <Text style={{ color: '#fff', fontWeight: '700' }}>
+                {t('autoSync.goToSettings')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        }
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  bulkBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  listContent: {
+    padding: 16,
+    paddingBottom: 32,
+  },
+  card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 12,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  providerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  providerText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  chipText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    gap: 8,
+  },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    gap: 4,
+  },
+  approveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    gap: 4,
+  },
+  actionBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  emptyContainer: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: 32,
+  },
+  emptyBox: {
+    alignItems: 'center',
+  },
+  emptyIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsBtn: {
+    marginTop: 18,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+  },
+});

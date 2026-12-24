@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
+import { useTranslation } from 'react-i18next';
 
 interface BudgetProgressBarProps {
   label: string;
@@ -21,6 +22,7 @@ export default function BudgetProgressBar({
 }: BudgetProgressBarProps) {
   const { colors } = useTheme();
   const { formatCurrency } = useCurrency();
+  const { t } = useTranslation();
   
   const percentage = total > 0 ? (spent / total) * 100 : 0;
   const isOverBudget = spent > total;
@@ -58,10 +60,10 @@ export default function BudgetProgressBar({
       {showDetails && (
         <View style={styles.detailsRow}>
           <Text style={[styles.detailsText, { color: colors.textSecondary }]}>
-            Terpakai: {formatCurrency(spent)}
+            {t('common.spent')}: {formatCurrency(spent)}
           </Text>
           <Text style={[styles.detailsText, { color: colors.textSecondary }]}>
-            Total: {formatCurrency(total)}
+            {t('common.total')}: {formatCurrency(total)}
           </Text>
         </View>
       )}

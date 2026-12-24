@@ -9,7 +9,7 @@ import { CurrencySetting, defaultCurrency } from '../context/CurrencyContext';
 import { transactionRepo } from '../database/repositories/transactionRepo';
 import { accountRepo } from '../database/repositories/accountRepo';
 import { budgetRepo } from '../database/repositories/budgetRepo';
-import { fetchAll, fetchOne } from '../database/db';
+import { fetchAll } from '../database/db';
 
 // ============================================================
 // Helpers
@@ -20,7 +20,12 @@ const PCT_FMT = '0.0%';
 const getCurrencySetting = async (): Promise<CurrencySetting> => {
   try {
     const saved = await AsyncStorage.getItem('@dompetku_currency_setting');
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        return { ...defaultCurrency, ...parsed };
+      }
+    }
   } catch (e) {}
   return defaultCurrency;
 };
@@ -54,7 +59,8 @@ export const exportToExcel = async () => {
     const locale = i18n.language === 'id' ? 'id-ID' : 'en-US';
 
     const currency = await getCurrencySetting();
-    const sym = `"${currency.symbol}"* `;
+    const safeSym = currency.symbol.replace(/"/g, '""');
+    const sym = `"${safeSym}"* `;
     const CURRENCY_FMT = `${sym}#,##0;[Red]${sym}-#,##0;${sym}0;@`;
 
     // Formatted current month name
@@ -82,7 +88,7 @@ export const exportToExcel = async () => {
       FROM transactions t JOIN categories c ON t.category_id = c.id
       WHERE t.type = 'expense' AND t.date LIKE ?
       GROUP BY c.id ORDER BY total DESC
-    `, [`%${datePrefix}%`]);
+    `, [`${datePrefix}%`]);
 
     const incomeByCat = await fetchAll<{
       category_name: string; total: number;
@@ -91,33 +97,45 @@ export const exportToExcel = async () => {
       FROM transactions t JOIN categories c ON t.category_id = c.id
       WHERE t.type = 'income' AND t.date LIKE ?
       GROUP BY c.id ORDER BY total DESC
-    `, [`%${datePrefix}%`]);
+    `, [`${datePrefix}%`]);
 
-    // Monthly trend (6 months)
-    const trendData: { bulan: string; pemasukan: number; pengeluaran: number; selisih: number }[] = [];
+    // Monthly trend (6 months) in a single grouped query
+    const buckets: { month: number; year: number; key: string }[] = [];
     let iterMonth = currentMonth;
     let iterYear = currentYear;
     for (let i = 0; i < 6; i++) {
       const mStr = iterMonth.toString().padStart(2, '0');
-      const prefix = `${iterYear}-${mStr}-`;
-      const res = await fetchOne<{ income: number; expense: number }>(`
-        SELECT
-          SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
-          SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense
-        FROM transactions WHERE date LIKE ?
-      `, [`%${prefix}%`]);
+      buckets.unshift({ month: iterMonth, year: iterYear, key: `${iterYear}-${mStr}` });
+      iterMonth--;
+      if (iterMonth === 0) { iterMonth = 12; iterYear--; }
+    }
+    const startKey = `${buckets[0].key}-01`;
+    const endMonth = currentMonth === 12 ? 1 : currentMonth + 1;
+    const endYear = currentMonth === 12 ? currentYear + 1 : currentYear;
+    const endKey = `${endYear}-${endMonth.toString().padStart(2, '0')}-01`;
+
+    const trendQueryRows = await fetchAll<{ ym: string; income: number; expense: number }>(`
+      SELECT
+        substr(date, 1, 7) as ym,
+        COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) as income,
+        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) as expense
+      FROM transactions
+      WHERE date >= ? AND date < ?
+      GROUP BY substr(date, 1, 7)
+    `, [startKey, endKey]);
+    const trendMap = new Map(trendQueryRows.map((r) => [r.ym, r]));
+    const trendData = buckets.map((b) => {
+      const res = trendMap.get(b.key);
       const inc = res?.income || 0;
       const exp = res?.expense || 0;
-      const paramMonthStr = new Date(iterYear, iterMonth - 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-      trendData.unshift({
+      const paramMonthStr = new Date(b.year, b.month - 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+      return {
         bulan: paramMonthStr,
         pemasukan: inc,
         pengeluaran: exp,
         selisih: inc - exp,
-      });
-      iterMonth--;
-      if (iterMonth === 0) { iterMonth = 12; iterYear--; }
-    }
+      };
+    });
 
     const wb = XLSX.utils.book_new();
 
@@ -281,7 +299,7 @@ export const exportToExcel = async () => {
     formatColumnCurrency(catSheet, 1, expDataStart, expDataEnd, CURRENCY_FMT);
     formatColumnPercent(catSheet, 2, expDataStart, expDataEnd);
 
-    const incDataStart = incStartRow + 3;
+    const incDataStart = incStartRow + 4;
     const incDataEnd = incDataStart + incomeByCat.length;
     formatColumnCurrency(catSheet, 1, incDataStart, incDataEnd, CURRENCY_FMT);
     formatColumnPercent(catSheet, 2, incDataStart, incDataEnd);
@@ -373,7 +391,7 @@ export const exportToExcel = async () => {
       await Sharing.shareAsync(file.uri, {
         mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         dialogTitle: i18n.t('settings.exportData'),
-        UTI: 'com.microsoft.excel.xls'
+        UTI: 'org.openxmlformats.spreadsheetml.sheet'
       });
     } else {
       Alert.alert(i18n.t('common.success'), i18n.t('common.success'));

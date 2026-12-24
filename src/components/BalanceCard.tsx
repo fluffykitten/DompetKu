@@ -1,13 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTranslation } from 'react-i18next';
-
-const { width } = Dimensions.get('window');
 
 interface BalanceCardProps {
   totalBalance: number;
@@ -16,15 +14,15 @@ interface BalanceCardProps {
   currencyCode?: string;
 }
 
-export default function BalanceCard({ 
-  totalBalance, 
-  monthlyIncome, 
+export default function BalanceCard({
+  totalBalance,
+  monthlyIncome,
   monthlyExpense,
-  currencyCode = 'IDR'
 }: BalanceCardProps) {
-  const { colors, mode } = useTheme();
+  const { colors } = useTheme();
   const { t } = useTranslation();
   const { formatCurrency } = useCurrency();
+  const { width } = useWindowDimensions();
 
   return (
     <LinearGradient
@@ -34,6 +32,7 @@ export default function BalanceCard({
       style={[
         styles.container,
         {
+          width: width - 40,
           shadowColor: colors.primary,
         }
       ]}
@@ -87,7 +86,6 @@ const styles = StyleSheet.create({
   container: {
     borderRadius: 20,
     padding: 20,
-    width: width - 40,
     alignSelf: 'center',
     elevation: 8,
     shadowOffset: { width: 0, height: 4 },

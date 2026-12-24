@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { 
+import React, { useState, useCallback, useRef } from 'react';
+import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Dimensions, RefreshControl 
+  RefreshControl
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
@@ -18,43 +18,55 @@ import CategoryPicker from '../components/CategoryPicker';
 import { useCategories } from '../hooks/useCategories';
 import { useTranslation } from 'react-i18next';
 
-const { width } = Dimensions.get('window');
+function formatCompactYLabel(y: string): string {
+  const val = Number(y);
+  if (!Number.isFinite(val)) return '0';
+  const abs = Math.abs(val);
+  const sign = val < 0 ? '-' : '';
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(0)}K`;
+  return val.toString();
+}
 
 export default function StatisticsScreen() {
   const { colors } = useTheme();
-  const navigation = useNavigation();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { formatCurrency } = useCurrency();
-  
+
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
-  
-  const { accounts } = useAccounts();
-  const { categories } = useCategories();
+  const isFirstFocusRef = useRef(true);
+
+  const { accounts, refreshAccounts } = useAccounts();
+  const { categories, refreshCategories } = useCategories();
   const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
-  const { 
-    expenseByCategory, 
-    monthlyTrend, 
+  const {
+    expenseByCategory,
+    monthlyTrend,
     dailyTrend,
     accountBalances,
-    loading, 
-    refreshStats 
+    loading,
+    refreshStats,
   } = useStatistics(currentMonth, currentYear, selectedAccountId || undefined, selectedCategoryId || undefined);
 
-  // Focus effect for refresh
-  React.useEffect(() => {
-    const unsubscribe = navigation.addListener('focus', () => {
+  useFocusEffect(
+    useCallback(() => {
+      if (isFirstFocusRef.current) {
+        isFirstFocusRef.current = false;
+        return;
+      }
       refreshStats();
-    });
-    return unsubscribe;
-  }, [navigation, refreshStats]);
+      refreshAccounts();
+      refreshCategories();
+    }, [refreshStats, refreshAccounts, refreshCategories])
+  );
 
   const changeMonth = (delta: number) => {
     let newMonth = currentMonth + delta;
     let newYear = currentYear;
-    
+
     if (newMonth > 12) {
       newMonth = 1;
       newYear++;
@@ -62,55 +74,79 @@ export default function StatisticsScreen() {
       newMonth = 12;
       newYear--;
     }
-    
+
     setCurrentMonth(newMonth);
     setCurrentYear(newYear);
   };
 
-  const formattedMonth = new Date(currentYear, currentMonth - 1).toLocaleDateString('id-ID', { 
-    month: 'long', 
-    year: 'numeric' 
+  const locale = i18n.language === 'id' ? 'id-ID' : 'en-US';
+  const formattedMonth = new Date(currentYear, currentMonth - 1).toLocaleDateString(locale, {
+    month: 'long',
+    year: 'numeric',
   });
 
-  // Prepare Data for Charts
-  const pieChartData = expenseByCategory.slice(0, 5).map(cat => ({
-    name: cat.category_name,
-    population: cat.total,
-    color: cat.category_color || colors.primary,
-    legendFontColor: colors.textSecondary,
-    legendFontSize: 12
-  }));
+  // Top 5 categories + aggregated "Other" bucket so pie proportions stay accurate
+  const topFive = expenseByCategory.slice(0, 5);
+  const restTotal = expenseByCategory.slice(5).reduce((sum, c) => sum + c.total, 0);
+  const pieChartData = [
+    ...topFive.map((cat) => ({
+      name: cat.category_name,
+      population: cat.total,
+      color: cat.category_color || colors.primary,
+      legendFontColor: colors.textSecondary,
+      legendFontSize: 12,
+    })),
+    ...(restTotal > 0
+      ? [{
+          name: t('statistics.other'),
+          population: restTotal,
+          color: colors.textLight,
+          legendFontColor: colors.textSecondary,
+          legendFontSize: 12,
+        }]
+      : []),
+  ];
 
-  const barChartData = {
-    labels: monthlyTrend.map(m => new Date(m.year, m.month - 1).toLocaleDateString('id-ID', { month: 'short' })).reverse(),
-    datasets: [
-      {
-        data: monthlyTrend.map(m => m.income).reverse() || [0],
-        color: (opacity = 1) => colors.incomeLight,
-      },
-      {
-        data: monthlyTrend.map(m => m.expense).reverse() || [0],
-        color: (opacity = 1) => colors.expenseLight,
+  // monthlyTrend is already ordered oldest -> newest in useStatistics
+  const barChartData = monthlyTrend.length > 0
+    ? {
+        labels: monthlyTrend.map((m) =>
+          new Date(m.year, m.month - 1).toLocaleDateString(locale, { month: 'short' })
+        ),
+        datasets: [
+          {
+            data: monthlyTrend.map((m) => m.income),
+            color: () => colors.incomeLight,
+          },
+          {
+            data: monthlyTrend.map((m) => m.expense),
+            color: () => colors.expenseLight,
+          },
+        ],
+        legend: [t('statistics.incomeLegend'), t('statistics.expenseLegend')],
       }
-    ],
-    legend: ["Masuk", "Keluar"]
-  };
+    : null;
 
-  const lineChartData = {
-    labels: dailyTrend.length > 0 
-      ? dailyTrend.filter((_, i) => i % Math.ceil(dailyTrend.length / 5) === 0).map(d => d.day) // Show max 5 labels
-      : ['1', '15', '30'],
-    datasets: [
-      {
-        data: dailyTrend.length > 0 ? dailyTrend.map(d => d.amount) : [0],
-        color: (opacity = 1) => colors.expense,
-        strokeWidth: 2
+  // Keep labels aligned 1:1 with data points (blank out intermediate labels when dense)
+  const labelStep = Math.max(1, Math.ceil(dailyTrend.length / 6));
+  const lineChartData = dailyTrend.length > 0
+    ? {
+        labels: dailyTrend.map((d, i) => (i % labelStep === 0 || i === dailyTrend.length - 1 ? d.day : '')),
+        datasets: [
+          {
+            data: dailyTrend.map((d) => d.amount),
+            color: () => colors.expense,
+            strokeWidth: 2,
+          },
+        ],
       }
-    ],
-  };
+    : null;
+
+  const isCurrentMonth =
+    currentMonth === new Date().getMonth() + 1 && currentYear === new Date().getFullYear();
 
   return (
-    <ScrollView 
+    <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={refreshStats} />}
       showsVerticalScrollIndicator={false}
@@ -123,15 +159,15 @@ export default function StatisticsScreen() {
         <Text style={[styles.monthTitle, Typography.h3, { color: colors.text }]}>
           {formattedMonth}
         </Text>
-        <TouchableOpacity 
-          onPress={() => changeMonth(1)} 
+        <TouchableOpacity
+          onPress={() => changeMonth(1)}
           style={styles.navBtn}
-          disabled={currentMonth === new Date().getMonth() + 1 && currentYear === new Date().getFullYear()}
+          disabled={isCurrentMonth}
         >
-          <MaterialCommunityIcons 
-            name="chevron-right" 
-            size={28} 
-            color={(currentMonth === new Date().getMonth() + 1 && currentYear === new Date().getFullYear()) ? colors.borderLight : colors.text} 
+          <MaterialCommunityIcons
+            name="chevron-right"
+            size={28}
+            color={isCurrentMonth ? colors.borderLight : colors.text}
           />
         </TouchableOpacity>
       </View>
@@ -139,18 +175,18 @@ export default function StatisticsScreen() {
       <View style={styles.content}>
         {/* Filters */}
         <View style={styles.accountFilterWrapper}>
-           <AccountPicker
+          <AccountPicker
             accounts={[{ id: null, name: t('transactions.allAccounts'), type: 'cash', balance: totalBalance, icon: 'wallet-outline', color: colors.primary, is_default: 0 } as any, ...accounts]}
             selectedAccountId={selectedAccountId}
             onSelect={(acc) => setSelectedAccountId(acc.id)}
             label={t('transactions.filter')}
-           />
-           <CategoryPicker
+          />
+          <CategoryPicker
             categories={[{ id: null, name: t('transactions.allCategories'), icon: 'shape-outline', color: colors.primary, type: 'expense', is_default: 0 } as any, ...categories]}
             selectedCategoryId={selectedCategoryId}
             onSelect={(cat) => setSelectedCategoryId(cat.id)}
             label={t('transactions.filter')}
-           />
+          />
         </View>
 
         {/* Charts Section */}
@@ -169,15 +205,10 @@ export default function StatisticsScreen() {
         )}
 
         <ChartCard
-          title={t('statistics.monthlyTrend')}
+          title={t('statistics.dailyTrend')}
           type="line"
           data={lineChartData}
-          formatYLabel={(y) => {
-            const val = parseInt(y);
-            if (val > 1000000) return (val/1000000).toFixed(1) + 'M';
-            if (val > 1000) return (val/1000).toFixed(0) + 'K';
-            return val.toString();
-          }}
+          formatYLabel={formatCompactYLabel}
         />
 
         <ChartCard
@@ -185,21 +216,16 @@ export default function StatisticsScreen() {
           type="bar"
           data={barChartData}
           chartConfig={{
-            color: (opacity = 1) => colors.textSecondary, // Base color 
+            color: () => colors.textSecondary,
             barPercentage: 0.5,
           }}
-          formatYLabel={(y) => {
-            const val = parseInt(y);
-            if (val > 1000000) return (val/1000000).toFixed(1) + 'M';
-            if (val > 1000) return (val/1000).toFixed(0) + 'K';
-            return val.toString();
-          }}
+          formatYLabel={formatCompactYLabel}
         />
 
         {/* Account Summary Cards */}
         <Text style={[styles.sectionTitle, Typography.h4, { color: colors.text }]}>{t('statistics.accountBalance')}</Text>
         <View style={styles.balancesContainer}>
-          {accountBalances.map(acc => (
+          {accountBalances.map((acc) => (
             <View key={acc.account_id} style={[styles.balanceCard, { backgroundColor: colors.surface }]}>
               <View style={[styles.accIconWrapper, { backgroundColor: acc.account_color + '20' }]}>
                 <MaterialCommunityIcons name={acc.account_icon as any} size={24} color={acc.account_color} />

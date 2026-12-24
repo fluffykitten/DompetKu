@@ -19,7 +19,16 @@
     "income": "Income",
     "expense": "Expense",
     "balance": "Balance",
-    "search": "Search"
+    "search": "Search",
+    "calculator": "Calculator",
+    "reset": "Reset",
+    "default": "Default",
+    "noCategory": "No category",
+    "spent": "Spent",
+    "all": "All",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "unknown": "Unknown"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -29,7 +38,9 @@
     "settings": "Settings",
     "addTransaction": "Add Transaction",
     "categories": "Categories",
-    "accounts": "Accounts"
+    "accounts": "Accounts",
+    "autoSync": "Auto-Sync Notifications",
+    "pendingTransactions": "Pending Transactions"
   },
   "dashboard": {
     "greeting": "Hello,",
@@ -41,9 +52,15 @@
     "quickActions": "Quick Actions",
     "addCashflow": "+ Income / Expense",
     "accountsOverview": "Accounts Overview",
-    "transfer": "Transfer"
+    "transfer": "Transfer",
+    "goodMorning": "Good Morning,",
+    "goodAfternoon": "Good Afternoon,",
+    "goodEvening": "Good Evening,",
+    "goodNight": "Good Night,",
+    "defaultUser": "User"
   },
   "transactions": {
+    "title": "Transactions",
     "filter": "Filter",
     "sortBy": "Sort By",
     "allAccounts": "All Accounts",
@@ -54,7 +71,14 @@
     "deleteConfirmTitle": "Delete Transaction",
     "deleteConfirmDesc": "Are you sure you want to delete this transaction?",
     "emptyList": "No transactions",
-    "emptyListDesc": "Add your first transaction by tapping the plus button below"
+    "emptyListDesc": "Add your first transaction by tapping the plus button below",
+    "amountRequired": "Please enter a valid amount",
+    "categoryRequired": "Please select a category",
+    "accountRequired": "Please select an account",
+    "notePlaceholder": "Add a note...",
+    "saveAsQuickAction": "Save as Quick Action",
+    "saveAsQuickActionDesc": "Add a shortcut button on Dashboard",
+    "saveFailed": "Failed to save transaction"
   },
   "budget": {
     "title": "Monthly Budgets",
@@ -67,7 +91,9 @@
     "noBudgets": "No budgets yet",
     "noBudgetsDesc": "Start managing your finances by creating a budget",
     "deleteConfirmTitle": "Delete Budget",
-    "deleteConfirmDesc": "Are you sure you want to delete this budget?"
+    "deleteConfirmDesc": "Are you sure you want to delete this budget?",
+    "deleteHint": "Set 0 to remove budget",
+    "saveFailed": "Failed to save budget"
   },
   "statistics": {
     "title": "Financial Statistics",
@@ -75,7 +101,11 @@
     "monthlyTrend": "6-Month Trend",
     "accountBalance": "Account Balances",
     "noData": "Not enough data",
-    "noDataDesc": "Add more transactions to see statistics"
+    "noDataDesc": "Add more transactions to see statistics",
+    "dailyTrend": "Daily Expense Trend",
+    "incomeLegend": "Income",
+    "expenseLegend": "Expense",
+    "other": "Other"
   },
   "settings": {
     "profile": "Profile",
@@ -111,7 +141,24 @@
     "resetFinalConfirmTitle": "Final Confirmation",
     "resetFinalConfirmWarning": "Are you absolutely sure? All data WILL BE PERMANENTLY DELETED.",
     "permanentDelete": "Delete Permanently",
-    "aboutApp": "Your data is stored securely and locally on this device."
+    "aboutApp": "Your data is stored securely and locally on this device.",
+    "nameLabel": "Name",
+    "namePlaceholder": "Enter your name",
+    "avatarColor": "Avatar Color",
+    "customCurrencyTitle": "Custom Currency Settings",
+    "symbol": "Symbol",
+    "position": "Position",
+    "positionLeft": "Left (Rp 1.000)",
+    "positionRight": "Right (1.000 €)",
+    "groupSeparator": "Group Separator",
+    "decimalSeparator": "Decimal Symbol",
+    "invalidCurrencySeparators": "Group and decimal separators must be non-empty and different.",
+    "resetSuccess": "All app data has been reset.",
+    "profileSaveError": "Failed to save profile.",
+    "appLockDisableError": "Failed to update App Lock setting.",
+    "backupFrom": "Backup from",
+    "invalidBackupFile": "Invalid DompetKu backup file.",
+    "restoreSuccess": "Data restored successfully."
   },
   "security": {
     "lockedTitle": "DompetKu Locked",
@@ -174,6 +221,35 @@
     "enterAmount": "Enter amount",
     "availableBalance": "Available balance"
   },
+  "accounts": {
+    "cash": "Cash",
+    "bank": "Bank",
+    "ewallet": "E-Wallet",
+    "addAccount": "Add Account",
+    "editAccount": "Edit Account",
+    "deleteAccount": "Delete Account",
+    "deleteWarning": "Deleting this account will also remove all of its transactions. Continue?",
+    "namePlaceholder": "Account name",
+    "initialBalance": "Initial Balance",
+    "setDefault": "Set as Default",
+    "accountType": "Account Type",
+    "color": "Color",
+    "icon": "Icon",
+    "nameRequired": "Account name is required",
+    "emptyAccounts": "No accounts yet",
+    "singleAccountTransferHint": "Add another account to transfer funds"
+  },
+  "categories": {
+    "addCategory": "Add Category",
+    "editCategory": "Edit Category",
+    "deleteCategory": "Delete Category",
+    "deleteConfirm": "Categories used by transactions, budgets, or quick actions cannot be deleted. Delete this category?",
+    "namePlaceholder": "Category name",
+    "nameRequired": "Category name is required",
+    "defaultReadonly": "Default categories cannot be edited.",
+    "color": "Color",
+    "icon": "Icon"
+  },
   "widget": {
     "settingsTitle": "Widget Settings",
     "settingsDesc": "Customize the elements displayed on your Home Screen Widget.",
@@ -186,5 +262,51 @@
     "note": "The Android widget will auto-update periodically. You may need to tap the widget to force an instant refresh.",
     "menuTitle": "Home Screen Widget",
     "menuSubtitle": "Customize your OS widget appearance"
+  },
+  "autoSync": {
+    "menuTitle": "Auto-Sync (Notifications)",
+    "menuSubtitle": "Capture GoPay, ShopeePay & Livin' transactions",
+    "bannerTitle": "{{count}} pending transaction(s) detected",
+    "bannerSubtitle": "Tap to review and approve from your notifications",
+    "bannerAction": "Review",
+    "permissionTitle": "Notification Access",
+    "permissionGranted": "Permission granted — DompetKu can read notifications from selected apps.",
+    "permissionNeeded": "Grant Notification Access so DompetKu can detect transactions from GoPay, ShopeePay, and Livin' Mandiri locally on your device.",
+    "permissionUnavailable": "Notification Auto-Sync is only supported on Android native builds. You can still test parsing below with the simulator.",
+    "openSettings": "Open Notification Access",
+    "permissionRequiredAlert": "Please grant Notification Access in Android Settings first.",
+    "enableTitle": "Enable Auto-Sync",
+    "enableDesc": "Automatically queue detected transactions for your review",
+    "supportedApps": "Supported Apps & Account Mapping",
+    "supportedAppsDesc": "Choose which apps to monitor and which DompetKu account each maps to.",
+    "mappedAccount": "Account",
+    "autoMatch": "Default / Auto-match",
+    "selectAccount": "Select account for {{app}}",
+    "pendingInbox": "Pending Transactions Inbox",
+    "pendingInboxDesc": "{{count}} waiting for review",
+    "pendingInboxEmpty": "No pending transactions",
+    "simulatorTitle": "Test / Simulate Notification",
+    "simulatorDesc": "Test parsing right away without waiting for a real bank notification.",
+    "customTest": "Custom Test Notification",
+    "customTestTitle": "Notification Title",
+    "customTestText": "Notification Body",
+    "runTest": "Simulate",
+    "testInserted": "Parsed and added to Pending Transactions!",
+    "testIgnored": "Notification was ignored (no valid transaction amount/signal or detected as promo).",
+    "testDuplicate": "Duplicate notification skipped.",
+    "approve": "Approve",
+    "dismiss": "Dismiss",
+    "approveAll": "Approve All",
+    "dismissAll": "Dismiss All",
+    "dismissAllConfirm": "Dismiss all {{count}} pending transactions?",
+    "approveAllConfirm": "Approve all {{count}} pending transactions that have an account & category?",
+    "approvedToast": "Transaction added!",
+    "approvedAllResult": "Approved {{approved}} transaction(s).",
+    "missingMapping": "Please edit to select an account and category first.",
+    "emptyTitle": "All caught up!",
+    "emptyDesc": "No pending transactions from your notifications right now.",
+    "goToSettings": "Open Auto-Sync Settings",
+    "rawNotification": "Original notification",
+    "privacyNote": "100% private and local. DompetKu never accesses your bank logins or sends notification text anywhere."
   }
 }

@@ -1,4 +1,4 @@
-import { executeSql, fetchAll, fetchOne } from '../db';
+import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { QuickButton } from '../../types';
 
 export const quickButtonRepo = {
@@ -56,8 +56,10 @@ export const quickButtonRepo = {
   
   // Useful for drag and drop reordering
   updateSortOrder: async (items: {id: number, sort_order: number}[]): Promise<void> => {
-    for (const item of items) {
-      await executeSql('UPDATE quick_buttons SET sort_order = ? WHERE id = ?', [item.sort_order, item.id]);
-    }
+    await withTransaction(async () => {
+      for (const item of items) {
+        await executeSql('UPDATE quick_buttons SET sort_order = ? WHERE id = ?', [item.sort_order, item.id]);
+      }
+    });
   }
 };
