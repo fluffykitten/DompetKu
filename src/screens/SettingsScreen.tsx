@@ -19,6 +19,8 @@ import { useCurrency, CurrencySetting } from '../context/CurrencyContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { SECURITY_STORAGE_KEY } from '../components/SecurityWrapper';
+import { UpdateModal } from '../components/UpdateModal';
+import { checkForUpdate, UpdateInfo } from '../services/appUpdateService';
 import { LANGUAGE_KEY } from '../i18n';
 import Constants from 'expo-constants';
 
@@ -65,6 +67,30 @@ export default function SettingsScreen() {
   const [isExporting, setIsExporting] = useState(false);
   const [isBacking, setIsBacking] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+
+  const handleCheckUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const info = await checkForUpdate({ force: true });
+      if (info?.hasUpdate) {
+        setUpdateInfo(info);
+      } else {
+        Alert.alert(
+          t('updater.upToDateTitle'),
+          t('updater.upToDateDesc', {
+            version: info?.currentVersion || Constants.expoConfig?.version || '1.0.0',
+          })
+        );
+      }
+    } catch {
+      Alert.alert(t('common.error'), t('updater.checkError'));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   // Reset confirmation modal with countdown
   const [resetModalVisible, setResetModalVisible] = useState(false);
@@ -506,6 +532,14 @@ export default function SettingsScreen() {
             onPress: isResetting ? undefined : handleResetData,
             rightElement: isResetting ? <ActivityIndicator size="small" color={colors.danger} /> : undefined,
           })}
+
+          {renderSettingItem({
+            icon: "update",
+            title: checkingUpdate ? t('updater.checking') : t('updater.menuTitle'),
+            subtitle: `v${Constants.expoConfig?.version || '1.0.0'} • ${t('updater.menuSubtitle')}`,
+            onPress: checkingUpdate ? undefined : handleCheckUpdate,
+            rightElement: checkingUpdate ? <ActivityIndicator size="small" color={colors.primary} /> : undefined,
+          })}
         </View>
 
         {/* App Info */}
@@ -522,6 +556,12 @@ export default function SettingsScreen() {
         </View>
 
       </ScrollView>
+
+      <UpdateModal
+        visible={!!updateInfo}
+        updateInfo={updateInfo}
+        onClose={() => setUpdateInfo(null)}
+      />
 
       {/* ── Profile Edit Modal ── */}
       <Modal

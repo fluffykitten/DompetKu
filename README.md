@@ -25,9 +25,13 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 - 💾 **100% Offline & Private**: Data is secured strictly to your local storage. Cloud-free by design with full Backup & Restore JSON capabilities natively.
 - 🔔 **Android Notification Auto-Sync**: Automatically detect GoPay, ShopeePay, Livin' by Mandiri, and Bank Jago / Jago Syariah transactions locally on-device with a Pending Transactions review inbox and built-in notification simulator.
 - 💬 **Chat Quick-Entry**: Offline conversational entry supporting Indonesian/English shorthand amounts (`25k`, `1.5jt`, `Rp50.000`), multi-item messages, transfers, relative dates, balance/monthly queries, persistent chat history, and 1-tap Edit/Undo.
+- 🔄 **In-App Auto-Updater**: Checks GitHub Releases for newer APKs automatically every 24h (or manually from Settings), displays release notes, downloads with live progress, and launches Android's native installer in-place.
 - 🧙‍♂️ **First-Time Wizard**: Seamless onboarding flow providing default financial accounts (Cash, Bank) and basic categories you can configure at launch.
 
 ## 📜 Changelog
+
+### v2.3.0
+- **Feature**: **In-App GitHub Releases Auto-Updater** for Android (`plugins/withAppUpdater.js`, `AppUpdaterModule.kt`, `appUpdateService.ts`, `UpdateModal.tsx`) — checks GitHub Releases automatically every 24h and manually via **Settings → Check for Updates**, shows release notes and APK size, downloads in-app with live progress bar, prompts for Unknown Sources permission if needed, and launches Android's native installer via `FileProvider`.
 
 ### v2.2.0
 - **Feature**: Standalone **DompetKu Chat** Android home screen widget (`DompetKuChatWidget`, 4×2 default, resizable to 4×1) showing the last 2 bot confirmation replies, 1-tap auto-focus deep link (`dompetkufk://chat?autofocus=1`), Balance Privacy Mode support, System/Light/Dark theming in Widget Settings, and re-enabled `DompetKuWidget` dashboard widget.

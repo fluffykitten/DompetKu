@@ -339,5 +339,26 @@
     "noAccounts": "Please create an account first.",
     "noCategories": "Please create a category first.",
     "openChat": "Chat"
+  },
+  "updater": {
+    "menuTitle": "Check for Updates",
+    "menuSubtitle": "Check GitHub for newer APK releases",
+    "checking": "Checking for updates...",
+    "title": "Update Available",
+    "whatsNew": "What's New",
+    "updateNow": "Update Now",
+    "later": "Later",
+    "skipVersion": "Skip this version",
+    "downloading": "Downloading update...",
+    "installPrompt": "Opening Android installer...",
+    "permissionRequiredTitle": "Permission Required",
+    "permissionRequiredDesc": "Allow DompetKu to install unknown apps, then return and tap Update Now.",
+    "openSettings": "Open Settings",
+    "openBrowser": "Open in Browser",
+    "upToDateTitle": "You're Up to Date",
+    "upToDateDesc": "DompetKu v{{version}} is the latest version.",
+    "checkError": "Could not check for updates. Please check your internet connection.",
+    "downloadError": "Failed to download the update APK.",
+    "noApkFound": "No APK file was found in the latest release."
   }
 }

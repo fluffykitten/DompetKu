@@ -339,5 +339,26 @@
     "noAccounts": "Buat akun terlebih dahulu.",
     "noCategories": "Buat kategori terlebih dahulu.",
     "openChat": "Chat"
+  },
+  "updater": {
+    "menuTitle": "Cek Pembaruan",
+    "menuSubtitle": "Cek rilis APK terbaru di GitHub",
+    "checking": "Memeriksa pembaruan...",
+    "title": "Pembaruan Tersedia",
+    "whatsNew": "Yang Baru",
+    "updateNow": "Perbarui Sekarang",
+    "later": "Nanti",
+    "skipVersion": "Lewati versi ini",
+    "downloading": "Mengunduh pembaruan...",
+    "installPrompt": "Membuka pemasang Android...",
+    "permissionRequiredTitle": "Izin Diperlukan",
+    "permissionRequiredDesc": "Izinkan DompetKu memasang aplikasi tidak dikenal, lalu kembali dan ketuk Perbarui Sekarang.",
+    "openSettings": "Buka Pengaturan",
+    "openBrowser": "Buka di Browser",
+    "upToDateTitle": "Sudah Versi Terbaru",
+    "upToDateDesc": "DompetKu v{{version}} adalah versi terbaru.",
+    "checkError": "Gagal memeriksa pembaruan. Periksa koneksi internet Anda.",
+    "downloadError": "Gagal mengunduh file APK pembaruan.",
+    "noApkFound": "Tidak ada file APK pada rilis terbaru."
   }
 }
