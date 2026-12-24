@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Account, Category, RawNotificationPayload, SyncProvider } from '../types';
 import { fetchAll } from '../database/db';
 import { pendingTransactionRepo } from '../database/repositories/pendingTransactionRepo';
+import { merchantRuleRepo } from '../database/repositories/merchantRuleRepo';
 import {
   PROVIDER_LIST,
   SUPPORTED_PROVIDERS,
@@ -177,11 +178,14 @@ export const processRawNotifications = async (
         accounts[0]?.id ??
         null;
 
-      const suggestedCategoryId = resolveCategoryId(
-        categories,
-        parsed.type,
-        parsed.suggestedCategoryName
+      const learnedCategoryId = await merchantRuleRepo.getCategoryForMerchant(
+        parsed.merchant,
+        parsed.type
       );
+
+      const suggestedCategoryId =
+        learnedCategoryId ??
+        resolveCategoryId(categories, parsed.type, parsed.suggestedCategoryName);
 
       const inserted = await pendingTransactionRepo.insertIfNotExists({
         notif_hash: parsed.notif_hash,

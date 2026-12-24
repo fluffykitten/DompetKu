@@ -1,0 +1,539 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  TextInput,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  ScrollView,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useTranslation } from 'react-i18next';
+
+import { useTheme } from '../theme/ThemeContext';
+import { Typography } from '../theme/typography';
+import { useCurrency } from '../context/CurrencyContext';
+import { RootStackParamList } from '../navigation/AppNavigator';
+import { Account, Category, ChatMessage } from '../types';
+import { fetchAll, withTransaction } from '../database/db';
+import { chatMessageRepo } from '../database/repositories/chatMessageRepo';
+import { transactionRepo } from '../database/repositories/transactionRepo';
+import { merchantRuleRepo } from '../database/repositories/merchantRuleRepo';
+import { parseChatIntent } from '../utils/chatParser';
+import { toLocalISOString } from '../utils/dateUtils';
+import { hapticLight, hapticSuccess } from '../utils/haptics';
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+
+const resolveCategoryId = (
+  categories: Category[],
+  type: 'income' | 'expense',
+  suggestedName: string
+): number | null => {
+  const ofType = categories.filter((c) => c.type === type);
+  if (ofType.length === 0) return null;
+  const exact = ofType.find((c) => c.name.toLowerCase() === suggestedName.toLowerCase());
+  if (exact) return exact.id;
+  const fallback = ofType.find((c) => {
+    const l = c.name.toLowerCase();
+    return l === 'lainnya' || l === 'other' || l === 'others';
+  });
+  return fallback ? fallback.id : ofType[0].id;
+};
+
+const parseTxIds = (json: string | null): number[] => {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'number') : [];
+  } catch {
+    return [];
+  }
+};
+
+export default function ChatInputScreen() {
+  const { colors } = useTheme();
+  const { t } = useTranslation();
+  const { formatCurrency } = useCurrency();
+  const navigation = useNavigation<NavigationProp>();
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [busyMsgIds, setBusyMsgIds] = useState<Record<number, boolean>>({});
+  const listRef = useRef<FlatList<ChatMessage>>(null);
+
+  const loadMessages = useCallback(async () => {
+    try {
+      const list = await chatMessageRepo.getAll(100);
+      setMessages(list);
+    } catch (e) {
+      console.warn('Chat load error:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMessages();
+  }, [loadMessages]);
+
+  const handleClearChat = useCallback(() => {
+    Alert.alert(t('chat.clearConfirmTitle'), t('chat.clearConfirmDesc'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.delete'),
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await chatMessageRepo.clearAll();
+            setMessages([]);
+          } catch (e: any) {
+            Alert.alert(t('common.error'), e?.message || t('common.error'));
+          }
+        },
+      },
+    ]);
+  }, [t]);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <TouchableOpacity onPress={handleClearChat} style={{ padding: 6 }}>
+          <MaterialCommunityIcons name="delete-sweep-outline" size={24} color={colors.textSecondary} />
+        </TouchableOpacity>
+      ),
+    });
+  }, [navigation, handleClearChat, colors.textSecondary]);
+
+  const scrollToEnd = () => {
+    setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+  };
+
+  const handleSend = async (overrideText?: string) => {
+    const raw = (overrideText ?? input).trim();
+    if (!raw || isSending) return;
+
+    setIsSending(true);
+    if (!overrideText) setInput('');
+
+    try {
+      const userMsg = await chatMessageRepo.add('user', raw);
+      setMessages((prev) => [...prev, userMsg]);
+      scrollToEnd();
+
+      const [accounts, categories] = await Promise.all([
+        fetchAll<Account>('SELECT * FROM accounts ORDER BY is_default DESC, name ASC'),
+        fetchAll<Category>('SELECT * FROM categories'),
+      ]);
+
+      const intent = parseChatIntent(raw, accounts, categories);
+      let botText = '';
+      let txIds: number[] = [];
+
+      if (intent.kind === 'query_balance') {
+        hapticLight();
+        if (intent.account) {
+          botText = t('chat.balanceAccountReply', {
+            account: intent.account.name,
+            amount: formatCurrency(intent.account.balance),
+          });
+        } else {
+          const total = accounts.reduce((sum, a) => sum + a.balance, 0);
+          const breakdown = accounts
+            .map((a) => `• ${a.name}: ${formatCurrency(a.balance)}`)
+            .join('\n');
+          botText = `${t('chat.balanceReply', { total: formatCurrency(total) })}${breakdown ? `\n${breakdown}` : ''}`;
+        }
+      } else if (intent.kind === 'query_monthly') {
+        hapticLight();
+        const now = new Date();
+        const m = now.getMonth() + 1;
+        const y = now.getFullYear();
+        const [income, expense] = await Promise.all([
+          transactionRepo.getTotalByMonth('income', m, y),
+          transactionRepo.getTotalByMonth('expense', m, y),
+        ]);
+        botText = t('chat.monthlyReply', {
+          income: formatCurrency(income),
+          expense: formatCurrency(expense),
+          net: formatCurrency(income - expense),
+        });
+      } else if (intent.kind === 'transfer') {
+        const beforeMax = (await fetchAll<{ id: number }>('SELECT MAX(id) as id FROM transactions'))[0]?.id || 0;
+        await transactionRepo.transfer(intent.fromAccount.id, intent.toAccount.id, intent.amount);
+        const createdRows = await fetchAll<{ id: number }>(
+          'SELECT id FROM transactions WHERE id > ? ORDER BY id ASC',
+          [beforeMax]
+        );
+        txIds = createdRows.map((r) => r.id);
+        hapticSuccess();
+        botText = t('chat.loggedTransfer', {
+          amount: formatCurrency(intent.amount),
+          from: intent.fromAccount.name,
+          to: intent.toAccount.name,
+        });
+      } else if (intent.kind === 'transactions') {
+        if (accounts.length === 0) {
+          botText = t('chat.noAccounts');
+        } else if (categories.length === 0) {
+          botText = t('chat.noCategories');
+        } else {
+          const defaultAccount = accounts.find((a) => a.is_default === 1) || accounts[0];
+          const summaries: string[] = [];
+          let totalAmt = 0;
+
+          await withTransaction(async () => {
+            for (const item of intent.items) {
+              const targetAcc = item.account || defaultAccount;
+              const learnedCatId = await merchantRuleRepo.getCategoryForMerchant(item.note, item.type);
+              const catId =
+                learnedCatId ??
+                resolveCategoryId(categories, item.type, item.suggestedCategoryName);
+              if (!catId) continue;
+
+              const catObj = categories.find((c) => c.id === catId);
+              const id = await transactionRepo.create({
+                type: item.type,
+                amount: item.amount,
+                account_id: targetAcc.id,
+                category_id: catId,
+                date: toLocalISOString(item.date),
+                note: item.note,
+              });
+              txIds.push(id);
+              totalAmt += item.amount;
+              summaries.push(
+                `• ${item.type === 'income' ? '+' : '-'}${formatCurrency(item.amount)} ${item.note} (${targetAcc.name} • ${catObj?.name || '—'})`
+              );
+            }
+          });
+
+          if (txIds.length === 1) {
+            const first = intent.items[0];
+            const targetAcc = first.account || defaultAccount;
+            const learnedCatId = await merchantRuleRepo.getCategoryForMerchant(first.note, first.type);
+            const catId = learnedCatId ?? resolveCategoryId(categories, first.type, first.suggestedCategoryName);
+            const catObj = categories.find((c) => c.id === catId);
+            botText = t('chat.loggedSingle', {
+              type: first.type === 'income' ? t('common.income') : t('common.expense'),
+              note: first.note,
+              amount: formatCurrency(first.amount),
+              account: targetAcc.name,
+              category: catObj?.name || '—',
+            });
+          } else {
+            botText = `${t('chat.loggedMulti', {
+              count: txIds.length,
+              total: formatCurrency(totalAmt),
+            })}\n${summaries.join('\n')}`;
+          }
+          if (txIds.length > 0) hapticSuccess();
+        }
+      } else {
+        botText = t('chat.unknownHint');
+      }
+
+      const botMsg = await chatMessageRepo.add('bot', botText, txIds);
+      setMessages((prev) => [...prev, botMsg]);
+      scrollToEnd();
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleUndo = async (msg: ChatMessage) => {
+    const ids = parseTxIds(msg.tx_ids_json);
+    if (ids.length === 0 || msg.is_undone === 1 || busyMsgIds[msg.id]) return;
+
+    setBusyMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+    try {
+      await withTransaction(async () => {
+        for (const txId of ids) {
+          await transactionRepo.delete(txId);
+        }
+        await chatMessageRepo.markUndone(msg.id);
+      });
+      hapticLight();
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, is_undone: 1 } : m))
+      );
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setBusyMsgIds((prev) => {
+        const next = { ...prev };
+        delete next[msg.id];
+        return next;
+      });
+    }
+  };
+
+  const handleEdit = async (msg: ChatMessage) => {
+    const ids = parseTxIds(msg.tx_ids_json);
+    if (ids.length !== 1 || msg.is_undone === 1) return;
+    try {
+      const tx = await transactionRepo.getById(ids[0]);
+      if (!tx) {
+        Alert.alert(t('common.error'), t('transactions.emptyList'));
+        return;
+      }
+      navigation.navigate('AddTransaction', {
+        transaction: tx,
+        learnMerchant: true,
+      });
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
+  const suggestions = [
+    t('chat.chipBalance'),
+    t('chat.chipMonth'),
+    t('chat.chipSampleExpense'),
+    t('chat.chipSampleTransfer'),
+  ];
+
+  const renderMessage = useCallback(
+    ({ item }: { item: ChatMessage }) => {
+      const isUser = item.sender === 'user';
+      const txIds = parseTxIds(item.tx_ids_json);
+      const isUndone = item.is_undone === 1;
+      const isBusy = Boolean(busyMsgIds[item.id]);
+
+      return (
+        <View style={[styles.msgRow, isUser ? styles.msgRowUser : styles.msgRowBot]}>
+          <View
+            style={[
+              styles.bubble,
+              isUser
+                ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 }
+                : { backgroundColor: colors.surface, borderColor: colors.borderLight, borderWidth: 1, borderBottomLeftRadius: 4 },
+              isUndone && { opacity: 0.6 },
+            ]}
+          >
+            <Text
+              style={[
+                Typography.bodySmall,
+                {
+                  color: isUser ? '#fff' : colors.text,
+                  lineHeight: 20,
+                  textDecorationLine: isUndone ? 'line-through' : 'none',
+                },
+              ]}
+            >
+              {item.text}
+            </Text>
+
+            {!isUser && txIds.length > 0 && (
+              <View style={[styles.actionRow, { borderTopColor: colors.borderLight }]}>
+                {isUndone ? (
+                  <Text style={[styles.actionText, { color: colors.textLight }]}>
+                    {t('chat.undoneLabel')}
+                  </Text>
+                ) : (
+                  <>
+                    {txIds.length === 1 && (
+                      <TouchableOpacity
+                        style={styles.actionBtn}
+                        onPress={() => handleEdit(item)}
+                        disabled={isBusy}
+                      >
+                        <MaterialCommunityIcons name="pencil-outline" size={14} color={colors.primary} />
+                        <Text style={[styles.actionText, { color: colors.primary }]}>
+                          {t('common.edit')}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity
+                      style={styles.actionBtn}
+                      onPress={() => handleUndo(item)}
+                      disabled={isBusy}
+                    >
+                      <MaterialCommunityIcons name="undo" size={14} color={colors.expense} />
+                      <Text style={[styles.actionText, { color: colors.expense }]}>
+                        {t('chat.undo')}
+                      </Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+              </View>
+            )}
+          </View>
+        </View>
+      );
+    },
+    [colors, busyMsgIds, t]
+  );
+
+  return (
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 80}
+      >
+        <FlatList
+          ref={listRef}
+          data={messages}
+          keyExtractor={(item) => item.id.toString()}
+          renderItem={renderMessage}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          ListHeaderComponent={
+            messages.length === 0 ? (
+              <View style={[styles.msgRow, styles.msgRowBot]}>
+                <View style={[styles.bubble, { backgroundColor: colors.surface, borderColor: colors.borderLight, borderWidth: 1, borderBottomLeftRadius: 4 }]}>
+                  <Text style={[Typography.bodySmall, { color: colors.text, lineHeight: 20 }]}>
+                    {t('chat.welcome')}
+                  </Text>
+                </View>
+              </View>
+            ) : null
+          }
+        />
+
+        {/* Suggestion Chips */}
+        <View style={{ paddingBottom: 6 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+            keyboardShouldPersistTaps="handled"
+          >
+            {suggestions.map((chip) => (
+              <TouchableOpacity
+                key={chip}
+                style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.borderLight }]}
+                onPress={() => handleSend(chip)}
+                disabled={isSending}
+              >
+                <Text style={[styles.chipText, { color: colors.primary }]}>{chip}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+
+        {/* Input Bar */}
+        <View style={[styles.inputBar, { backgroundColor: colors.surface, borderTopColor: colors.borderLight }]}>
+          <TextInput
+            style={[
+              styles.input,
+              {
+                color: colors.text,
+                backgroundColor: colors.inputBackground,
+              },
+            ]}
+            value={input}
+            onChangeText={setInput}
+            placeholder={t('chat.placeholder')}
+            placeholderTextColor={colors.textLight}
+            multiline
+            maxLength={500}
+            returnKeyType="send"
+            onSubmitEditing={() => handleSend()}
+          />
+          <TouchableOpacity
+            style={[
+              styles.sendBtn,
+              { backgroundColor: input.trim() && !isSending ? colors.primary : colors.border },
+            ]}
+            onPress={() => handleSend()}
+            disabled={!input.trim() || isSending}
+          >
+            <MaterialCommunityIcons name="send" size={20} color="#fff" />
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  listContent: {
+    padding: 16,
+    paddingBottom: 12,
+  },
+  msgRow: {
+    marginBottom: 10,
+    flexDirection: 'row',
+  },
+  msgRowUser: {
+    justifyContent: 'flex-end',
+  },
+  msgRowBot: {
+    justifyContent: 'flex-start',
+  },
+  bubble: {
+    maxWidth: '84%',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginTop: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+  },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 2,
+  },
+  actionText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  chipsRow: {
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  inputBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    gap: 10,
+  },
+  input: {
+    flex: 1,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    fontSize: 15,
+    maxHeight: 110,
+  },
+  sendBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

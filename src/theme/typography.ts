@@ -70,11 +70,13 @@ export const Typography = {
     fontWeight: '700' as const,
     fontFamily,
     letterSpacing: -1,
+    fontVariant: ['tabular-nums' as const],
   },
   amountSmall: {
     fontSize: 20,
     fontWeight: '700' as const,
     fontFamily,
     letterSpacing: -0.5,
+    fontVariant: ['tabular-nums' as const],
   },
 };

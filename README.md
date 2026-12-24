@@ -24,9 +24,16 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 - 📱 **Android Home Screen Widget**: Customizable OS-level widget showing balance, quick action buttons, and recent transactions—with dark mode and multi-language support.
 - 💾 **100% Offline & Private**: Data is secured strictly to your local storage. Cloud-free by design with full Backup & Restore JSON capabilities natively.
 - 🔔 **Android Notification Auto-Sync**: Automatically detect GoPay, ShopeePay, and Livin' by Mandiri transactions locally on-device with a Pending Transactions review inbox and built-in notification simulator.
+- 💬 **Chat Quick-Entry**: Offline conversational entry supporting Indonesian/English shorthand amounts (`25k`, `1.5jt`, `Rp50.000`), multi-item messages, transfers, relative dates, balance/monthly queries, persistent chat history, and 1-tap Edit/Undo.
 - 🧙‍♂️ **First-Time Wizard**: Seamless onboarding flow providing default financial accounts (Cash, Bank) and basic categories you can configure at launch.
 
 ## 📜 Changelog
+
+### v2.1.0
+- **Feature**: Offline **Chat Quick-Entry** (`ChatInputScreen`) — Indonesian/English shorthand amounts (`25k`, `25rb`, `1.5jt`, `1,5jt`, `12,5rb`, `Rp50.000`), multi-item messages, transfers, relative dates (`kemarin`/`yesterday`, `hari ini`/`today`), account matching, balance/monthly queries, persistent SQLite chat history (`chat_messages`), suggestion chips, and 1-tap **Edit** & **Undo**.
+- **Feature**: Shared **Merchant → Category learning** (`merchant_category_rules`, DB schema v3/v4) across Chat & Notification Auto-Sync, plus 1-tap **Merge as Transfer** for matching opposite-direction pending notifications.
+- **UX & UI**: Grouped-by-date **Transactions** (`SectionList` with daily net subtotals) + `+` & Chat FABs, persisted **Balance Privacy Toggle** (`BalanceCard` eye icon), `tabular-nums` number alignment, and subtle `expo-haptics` feedback.
+- **Performance**: `enableFreeze(true)` + `freezeOnBlur`, `React.memo` on core cards/items, `InteractionManager.runAfterInteractions` focus deferrals, tuned `FlatList`/`SectionList` virtualization, and removed redundant DB queries.
 
 ### v2.0.0
 - **Feature**: Android Notification Auto-Sync with Pending Transactions review inbox for **GoPay**, **ShopeePay**, and **Livin' by Mandiri** (local `NotificationListenerService`, Rupiah parser, promo filter, account mapping, and in-app simulator).

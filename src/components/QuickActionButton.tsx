@@ -12,7 +12,7 @@ interface QuickActionButtonProps {
   onLongPress?: (button: QuickButton) => void;
 }
 
-export default function QuickActionButton({
+const QuickActionButton = React.memo(function QuickActionButton({
   button,
   onPress,
   onLongPress
@@ -48,7 +48,9 @@ export default function QuickActionButton({
       </View>
     </TouchableOpacity>
   );
-}
+});
+
+export default QuickActionButton;
 
 const styles = StyleSheet.create({
   container: {

@@ -1,7 +1,7 @@
 import { executeSql, fetchOne, withTransaction } from './db';
 
 // DB versioning
-const DB_VERSION = 2;
+const DB_VERSION = 4;
 
 export const initDb = async (): Promise<void> => {
   console.log('Initializing database...');
@@ -105,6 +105,29 @@ export const initDb = async (): Promise<void> => {
     );
   `);
   
+  // Create merchant -> category learning rules table
+  await executeSql(`
+    CREATE TABLE IF NOT EXISTS merchant_category_rules (
+      merchant_key TEXT PRIMARY KEY,
+      category_id INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (category_id) REFERENCES categories (id)
+    );
+  `);
+
+  // Create chat_messages table for Chat Quick-Entry history
+  await executeSql(`
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sender TEXT NOT NULL,
+      text TEXT NOT NULL,
+      tx_ids_json TEXT,
+      is_undone INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+  `);
+
   // Create indexes for faster lookups
   await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);`);
   await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_account_id ON transactions(account_id);`);
@@ -126,6 +149,20 @@ const runMigrations = async (): Promise<void> => {
   if (currentVersion < 2) {
     // Remap references before deleting duplicate rows so nothing is orphaned
     await cleanupDuplicates();
+    await executeSql(
+      `INSERT OR REPLACE INTO settings (key, value) VALUES ('version', ?)`,
+      [DB_VERSION.toString()]
+    );
+  }
+
+  if (currentVersion < 3) {
+    await executeSql(
+      `INSERT OR REPLACE INTO settings (key, value) VALUES ('version', ?)`,
+      [DB_VERSION.toString()]
+    );
+  }
+
+  if (currentVersion < 4) {
     await executeSql(
       `INSERT OR REPLACE INTO settings (key, value) VALUES ('version', ?)`,
       [DB_VERSION.toString()]
@@ -304,6 +341,8 @@ const seedInitialData = async (): Promise<void> => {
 export const resetAllData = async (): Promise<void> => {
   console.log('Resetting all data...');
   await withTransaction(async () => {
+    await executeSql('DELETE FROM chat_messages');
+    await executeSql('DELETE FROM merchant_category_rules');
     await executeSql('DELETE FROM pending_transactions');
     await executeSql('DELETE FROM quick_buttons');
     await executeSql('DELETE FROM budgets');
@@ -313,7 +352,7 @@ export const resetAllData = async (): Promise<void> => {
     await executeSql('DELETE FROM settings');
 
     // Reset auto-increment counters
-    await executeSql("DELETE FROM sqlite_sequence WHERE name IN ('accounts','categories','transactions','budgets','quick_buttons','pending_transactions')");
+    await executeSql("DELETE FROM sqlite_sequence WHERE name IN ('accounts','categories','transactions','budgets','quick_buttons','pending_transactions','chat_messages')");
 
     // Re-seed fresh data
     await seedInitialData();

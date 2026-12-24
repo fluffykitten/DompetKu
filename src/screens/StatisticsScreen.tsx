@@ -1,7 +1,7 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  RefreshControl
+  RefreshControl, InteractionManager
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -57,9 +57,12 @@ export default function StatisticsScreen() {
         isFirstFocusRef.current = false;
         return;
       }
-      refreshStats();
-      refreshAccounts();
-      refreshCategories();
+      const task = InteractionManager.runAfterInteractions(() => {
+        refreshStats();
+        refreshAccounts();
+        refreshCategories();
+      });
+      return () => task.cancel();
     }, [refreshStats, refreshAccounts, refreshCategories])
   );
 
@@ -86,61 +89,94 @@ export default function StatisticsScreen() {
   });
 
   // Top 5 categories + aggregated "Other" bucket so pie proportions stay accurate
-  const topFive = expenseByCategory.slice(0, 5);
-  const restTotal = expenseByCategory.slice(5).reduce((sum, c) => sum + c.total, 0);
-  const pieChartData = [
-    ...topFive.map((cat) => ({
-      name: cat.category_name,
-      population: cat.total,
-      color: cat.category_color || colors.primary,
-      legendFontColor: colors.textSecondary,
-      legendFontSize: 12,
-    })),
-    ...(restTotal > 0
-      ? [{
-          name: t('statistics.other'),
-          population: restTotal,
-          color: colors.textLight,
-          legendFontColor: colors.textSecondary,
-          legendFontSize: 12,
-        }]
-      : []),
-  ];
+  const pieChartData = useMemo(() => {
+    const topFive = expenseByCategory.slice(0, 5);
+    const restTotal = expenseByCategory.slice(5).reduce((sum, c) => sum + c.total, 0);
+    return [
+      ...topFive.map((cat) => ({
+        name: cat.category_name,
+        population: cat.total,
+        color: cat.category_color || colors.primary,
+        legendFontColor: colors.textSecondary,
+        legendFontSize: 12,
+      })),
+      ...(restTotal > 0
+        ? [{
+            name: t('statistics.other'),
+            population: restTotal,
+            color: colors.textLight,
+            legendFontColor: colors.textSecondary,
+            legendFontSize: 12,
+          }]
+        : []),
+    ];
+  }, [expenseByCategory, colors.primary, colors.textSecondary, colors.textLight, t]);
 
   // monthlyTrend is already ordered oldest -> newest in useStatistics
-  const barChartData = monthlyTrend.length > 0
-    ? {
-        labels: monthlyTrend.map((m) =>
-          new Date(m.year, m.month - 1).toLocaleDateString(locale, { month: 'short' })
-        ),
-        datasets: [
-          {
-            data: monthlyTrend.map((m) => m.income),
-            color: () => colors.incomeLight,
-          },
-          {
-            data: monthlyTrend.map((m) => m.expense),
-            color: () => colors.expenseLight,
-          },
-        ],
-        legend: [t('statistics.incomeLegend'), t('statistics.expenseLegend')],
-      }
-    : null;
+  const barChartData = useMemo(
+    () =>
+      monthlyTrend.length > 0
+        ? {
+            labels: monthlyTrend.map((m) =>
+              new Date(m.year, m.month - 1).toLocaleDateString(locale, { month: 'short' })
+            ),
+            datasets: [
+              {
+                data: monthlyTrend.map((m) => m.income),
+                color: () => colors.incomeLight,
+              },
+              {
+                data: monthlyTrend.map((m) => m.expense),
+                color: () => colors.expenseLight,
+              },
+            ],
+            legend: [t('statistics.incomeLegend'), t('statistics.expenseLegend')],
+          }
+        : null,
+    [monthlyTrend, locale, colors.incomeLight, colors.expenseLight, t]
+  );
 
   // Keep labels aligned 1:1 with data points (blank out intermediate labels when dense)
-  const labelStep = Math.max(1, Math.ceil(dailyTrend.length / 6));
-  const lineChartData = dailyTrend.length > 0
-    ? {
-        labels: dailyTrend.map((d, i) => (i % labelStep === 0 || i === dailyTrend.length - 1 ? d.day : '')),
-        datasets: [
-          {
-            data: dailyTrend.map((d) => d.amount),
-            color: () => colors.expense,
-            strokeWidth: 2,
-          },
-        ],
-      }
-    : null;
+  const lineChartData = useMemo(() => {
+    if (dailyTrend.length === 0) return null;
+    const labelStep = Math.max(1, Math.ceil(dailyTrend.length / 6));
+    return {
+      labels: dailyTrend.map((d, i) => (i % labelStep === 0 || i === dailyTrend.length - 1 ? d.day : '')),
+      datasets: [
+        {
+          data: dailyTrend.map((d) => d.amount),
+          color: () => colors.expense,
+          strokeWidth: 2,
+        },
+      ],
+    };
+  }, [dailyTrend, colors.expense]);
+
+  const accountPickerItems = useMemo(
+    () => [
+      { id: null, name: t('transactions.allAccounts'), type: 'cash', balance: totalBalance, icon: 'wallet-outline', color: colors.primary, is_default: 0 } as any,
+      ...accounts,
+    ],
+    [accounts, totalBalance, colors.primary, t]
+  );
+
+  const categoryPickerItems = useMemo(
+    () => [
+      { id: null, name: t('transactions.allCategories'), icon: 'shape-outline', color: colors.primary, type: 'expense', is_default: 0 } as any,
+      ...categories,
+    ],
+    [categories, colors.primary, t]
+  );
+
+  const barChartConfig = useMemo(
+    () => ({
+      color: () => colors.textSecondary,
+      barPercentage: 0.5,
+    }),
+    [colors.textSecondary]
+  );
+
+  const formatPieLabel = useCallback((y: string) => formatCurrency(Number(y)), [formatCurrency]);
 
   const isCurrentMonth =
     currentMonth === new Date().getMonth() + 1 && currentYear === new Date().getFullYear();
@@ -176,13 +212,13 @@ export default function StatisticsScreen() {
         {/* Filters */}
         <View style={styles.accountFilterWrapper}>
           <AccountPicker
-            accounts={[{ id: null, name: t('transactions.allAccounts'), type: 'cash', balance: totalBalance, icon: 'wallet-outline', color: colors.primary, is_default: 0 } as any, ...accounts]}
+            accounts={accountPickerItems}
             selectedAccountId={selectedAccountId}
             onSelect={(acc) => setSelectedAccountId(acc.id)}
             label={t('transactions.filter')}
           />
           <CategoryPicker
-            categories={[{ id: null, name: t('transactions.allCategories'), icon: 'shape-outline', color: colors.primary, type: 'expense', is_default: 0 } as any, ...categories]}
+            categories={categoryPickerItems}
             selectedCategoryId={selectedCategoryId}
             onSelect={(cat) => setSelectedCategoryId(cat.id)}
             label={t('transactions.filter')}
@@ -195,7 +231,7 @@ export default function StatisticsScreen() {
             title={t('statistics.expenseByCategory')}
             type="pie"
             data={pieChartData}
-            formatYLabel={(y) => formatCurrency(Number(y))}
+            formatYLabel={formatPieLabel}
           />
         ) : (
           <View style={[styles.emptyCard, { backgroundColor: colors.surface }]}>
@@ -215,10 +251,7 @@ export default function StatisticsScreen() {
           title={t('statistics.monthlyTrend')}
           type="bar"
           data={barChartData}
-          chartConfig={{
-            color: () => colors.textSecondary,
-            barPercentage: 0.5,
-          }}
+          chartConfig={barChartConfig}
           formatYLabel={formatCompactYLabel}
         />
 

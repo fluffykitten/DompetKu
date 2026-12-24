@@ -16,8 +16,10 @@ import { useCategories } from '../hooks/useCategories';
 import { useAccounts } from '../hooks/useAccounts';
 import { quickButtonRepo } from '../database/repositories/quickButtonRepo';
 import { pendingTransactionRepo } from '../database/repositories/pendingTransactionRepo';
+import { merchantRuleRepo } from '../database/repositories/merchantRuleRepo';
 import { withTransaction } from '../database/db';
 import { toLocalISOString } from '../utils/dateUtils';
+import { hapticLight, hapticSuccess } from '../utils/haptics';
 import { useCurrency } from '../context/CurrencyContext';
 import { TransactionType } from '../types';
 import { useTranslation } from 'react-i18next';
@@ -34,6 +36,7 @@ export default function AddTransactionScreen() {
   const route = useRoute<AddTransactionRouteProp>();
   const initialTransaction = route.params?.transaction;
   const pendingTransactionId = route.params?.pendingTransactionId;
+  const learnMerchant = route.params?.learnMerchant;
   const { t, i18n } = useTranslation();
   const { currency } = useCurrency();
 
@@ -81,6 +84,7 @@ export default function AddTransactionScreen() {
 
   const handleTypeChange = (newType: TransactionType) => {
     if (type !== newType) {
+      hapticLight();
       setType(newType);
       setCategoryId(null); // Reset category when type changes
     }
@@ -125,6 +129,9 @@ export default function AddTransactionScreen() {
           date: localDateStr,
           note: note.trim()
         });
+        if (learnMerchant && note.trim()) {
+          await merchantRuleRepo.upsertRule(note.trim(), categoryId!, type);
+        }
       } else {
         await withTransaction(async () => {
           // 1. Add Transaction
@@ -137,9 +144,12 @@ export default function AddTransactionScreen() {
             note: note.trim()
           });
 
-          // 2. Mark pending notification transaction as approved if opened from Pending Inbox
+          // 2. Mark pending notification transaction as approved & learn merchant -> category rule
           if (pendingTransactionId) {
             await pendingTransactionRepo.markApproved(pendingTransactionId);
+            if (note.trim()) {
+              await merchantRuleRepo.upsertRule(note.trim(), categoryId!, type);
+            }
           }
           
           // 3. Add Quick Button if checked
@@ -160,6 +170,7 @@ export default function AddTransactionScreen() {
         });
       }
       
+      hapticSuccess();
       navigation.goBack();
     } catch (error: any) {
       Alert.alert(t('common.error'), error?.message || t('transactions.saveFailed'));

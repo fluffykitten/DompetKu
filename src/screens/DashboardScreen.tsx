@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  RefreshControl, Dimensions, Alert, Image, Linking, Modal, AppState
+  RefreshControl, useWindowDimensions, Alert, Image, Linking, Modal, AppState,
+  InteractionManager
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -30,6 +31,7 @@ import {
   syncPendingNotifications,
   subscribeToRealtimeNotifications,
 } from '../services/notificationSyncService';
+import { hapticLight } from '../utils/haptics';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -38,6 +40,7 @@ export default function DashboardScreen() {
   const navigation = useNavigation<NavigationProp>();
   const { t, i18n } = useTranslation();
   const { formatCurrency } = useCurrency();
+  const { width: screenWidth } = useWindowDimensions();
 
   const { accounts, refreshAccounts } = useAccounts();
   const { recentTransactions, refreshTransactions, getMonthlyTotal, deleteTransaction } = useTransactions();
@@ -112,19 +115,25 @@ export default function DashboardScreen() {
     }
   }, [t]);
 
-  // Refresh whenever the screen gains focus (skip redundant hook refreshes on initial mount)
+  // Refresh whenever the screen gains focus (defer behind tab animation after initial mount)
   useFocusEffect(
     useCallback(() => {
-      const { m, y } = syncDateRollover();
-      loadProfile();
-      loadData(m, y);
       if (isFirstFocusRef.current) {
         isFirstFocusRef.current = false;
-      } else {
+        const { m, y } = syncDateRollover();
+        loadProfile();
+        loadData(m, y);
+        return;
+      }
+      const task = InteractionManager.runAfterInteractions(() => {
+        const { m, y } = syncDateRollover();
+        loadProfile();
+        loadData(m, y);
         refreshAccounts();
         refreshTransactions();
         refreshBudgets();
-      }
+      });
+      return () => task.cancel();
     }, [syncDateRollover, loadProfile, loadData, refreshAccounts, refreshTransactions, refreshBudgets])
   );
 
@@ -174,13 +183,15 @@ export default function DashboardScreen() {
     }
   };
 
-  const navigateAddTransaction = (type: 'income' | 'expense') => {
+  const navigateAddTransaction = useCallback((type: 'income' | 'expense') => {
+    hapticLight();
     navigation.navigate('AddTransaction', {
       transaction: { type },
     });
-  };
+  }, [navigation]);
 
-  const handleQuickAction = (button: QuickButton) => {
+  const handleQuickAction = useCallback((button: QuickButton) => {
+    hapticLight();
     navigation.navigate('AddTransaction', {
       transaction: {
         type: button.type,
@@ -188,7 +199,7 @@ export default function DashboardScreen() {
         category_id: button.category_id,
       },
     });
-  };
+  }, [navigation]);
 
   const confirmDelete = (transaction: Transaction) => {
     Alert.alert(
@@ -216,26 +227,29 @@ export default function DashboardScreen() {
     );
   };
 
-  const handleTransactionPress = (transaction: Transaction) => {
+  const handleTransactionPress = useCallback((transaction: Transaction) => {
     setSelectedTx(transaction);
-  };
+  }, []);
 
-  const handleEditTx = (transaction: Transaction) => {
+  const handleEditTx = useCallback((transaction: Transaction) => {
     (navigation as any).navigate('AddTransaction', { transaction });
-  };
+  }, [navigation]);
 
   // Group quick buttons for horizontal scroll logic (max 2 rows per col, col-major order)
-  const quickButtonColumns: QuickButton[][] = [];
-  if (quickButtons.length <= 4) {
-    if (quickButtons.length > 0) quickButtonColumns.push([quickButtons[0], quickButtons[2]].filter(Boolean) as QuickButton[]);
-    if (quickButtons.length > 1) quickButtonColumns.push([quickButtons[1], quickButtons[3]].filter(Boolean) as QuickButton[]);
-  } else {
-    quickButtonColumns.push([quickButtons[0], quickButtons[2]].filter(Boolean) as QuickButton[]);
-    quickButtonColumns.push([quickButtons[1], quickButtons[3]].filter(Boolean) as QuickButton[]);
-    for (let i = 4; i < quickButtons.length; i += 2) {
-      quickButtonColumns.push([quickButtons[i], quickButtons[i + 1]].filter(Boolean) as QuickButton[]);
+  const quickButtonColumns = useMemo(() => {
+    const cols: QuickButton[][] = [];
+    if (quickButtons.length <= 4) {
+      if (quickButtons.length > 0) cols.push([quickButtons[0], quickButtons[2]].filter(Boolean) as QuickButton[]);
+      if (quickButtons.length > 1) cols.push([quickButtons[1], quickButtons[3]].filter(Boolean) as QuickButton[]);
+    } else {
+      cols.push([quickButtons[0], quickButtons[2]].filter(Boolean) as QuickButton[]);
+      cols.push([quickButtons[1], quickButtons[3]].filter(Boolean) as QuickButton[]);
+      for (let i = 4; i < quickButtons.length; i += 2) {
+        cols.push([quickButtons[i], quickButtons[i + 1]].filter(Boolean) as QuickButton[]);
+      }
     }
-  }
+    return cols;
+  }, [quickButtons]);
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
@@ -246,10 +260,10 @@ export default function DashboardScreen() {
       >
         <View style={styles.header}>
           <View style={{ flex: 1, paddingRight: 12, zIndex: 10 }}>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.greeting, Typography.bodySmall, { color: colors.textSecondary }]}>
+            <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.greeting, Typography.bodySmall, { color: colors.textSecondary }]}>
               {greeting} <Text style={{ color: colors.text, fontWeight: 'bold' }}>{profileName}</Text>
             </Text>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.monthText, Typography.h2, { color: colors.text }]}>
+            <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.monthText, Typography.h2, { color: colors.text }]}>
               {currentMonthName}
             </Text>
           </View>
@@ -281,7 +295,7 @@ export default function DashboardScreen() {
             <View style={[styles.actionIconWrapper, { backgroundColor: colors.income }]}>
               <MaterialCommunityIcons name="arrow-down" size={20} color="#fff" />
             </View>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.actionText, { color: colors.income }]}>{t('common.income')}</Text>
+            <Text numberOfLines={1} style={[styles.actionText, { color: colors.income }]}>{t('common.income')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={[styles.mainActionBtn, { backgroundColor: colors.expenseLight }]}
@@ -290,22 +304,41 @@ export default function DashboardScreen() {
             <View style={[styles.actionIconWrapper, { backgroundColor: colors.expense }]}>
               <MaterialCommunityIcons name="arrow-up" size={20} color="#fff" />
             </View>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.actionText, { color: colors.expense }]}>{t('common.expense')}</Text>
+            <Text numberOfLines={1} style={[styles.actionText, { color: colors.expense }]}>{t('common.expense')}</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Transfer Button */}
-        <View style={{ paddingHorizontal: 20, marginBottom: 20 }}>
+        {/* Transfer & Chat Quick-Entry Buttons */}
+        <View style={{ flexDirection: 'row', paddingHorizontal: 20, marginBottom: 20, gap: 10 }}>
           <TouchableOpacity
-            style={[styles.transferBtn, { backgroundColor: colors.primary + '15', borderColor: colors.primary + '30', borderWidth: 1 }]}
-            onPress={() => navigation.navigate('AccountTransfer' as any)}
+            style={[styles.transferBtn, { flex: 1, backgroundColor: colors.primary + '15', borderColor: colors.primary + '30', borderWidth: 1 }]}
+            onPress={() => {
+              hapticLight();
+              navigation.navigate('AccountTransfer');
+            }}
             activeOpacity={0.7}
           >
             <View style={[styles.actionIconWrapper, { backgroundColor: colors.primary }]}>
               <MaterialCommunityIcons name="swap-horizontal" size={20} color="#fff" />
             </View>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.actionText, { color: colors.primary }]}>
+            <Text numberOfLines={1} style={[styles.actionText, { color: colors.primary }]}>
               {t('dashboard.transfer')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.transferBtn, { flex: 1, backgroundColor: colors.surface, borderColor: colors.primary + '40', borderWidth: 1 }]}
+            onPress={() => {
+              hapticLight();
+              navigation.navigate('ChatInput');
+            }}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.actionIconWrapper, { backgroundColor: colors.primary }]}>
+              <MaterialCommunityIcons name="chat-processing-outline" size={18} color="#fff" />
+            </View>
+            <Text numberOfLines={1} style={[styles.actionText, { color: colors.primary }]}>
+              {t('chat.openChat')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -370,7 +403,7 @@ export default function DashboardScreen() {
             {accounts.map(acc => (
               <View key={acc.id} style={[styles.accountBadge, { backgroundColor: acc.color + '15' }]}>
                 <Text style={[styles.accountBadgeName, { color: colors.text }]}>{acc.name}</Text>
-                <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.accountBadgeBalance, { color: acc.color, fontWeight: 'bold' }]}>
+                <Text numberOfLines={1} style={[styles.accountBadgeBalance, { color: acc.color, fontWeight: 'bold' }]}>
                   {formatCurrency(acc.balance)}
                 </Text>
               </View>
@@ -388,7 +421,7 @@ export default function DashboardScreen() {
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
               {quickButtonColumns.map((col, colIndex) => (
-                <View key={colIndex} style={{ width: Dimensions.get('window').width * 0.42, marginRight: 12 }}>
+                <View key={colIndex} style={{ width: screenWidth * 0.42, marginRight: 12 }}>
                   {col.map(btn => (
                     <QuickActionButton
                       key={btn.id}

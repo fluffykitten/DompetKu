@@ -40,7 +40,8 @@
     "categories": "Categories",
     "accounts": "Accounts",
     "autoSync": "Auto-Sync Notifications",
-    "pendingTransactions": "Pending Transactions"
+    "pendingTransactions": "Pending Transactions",
+    "chatInput": "Chat Quick-Entry"
   },
   "dashboard": {
     "greeting": "Hello,",
@@ -307,6 +308,31 @@
     "emptyDesc": "No pending transactions from your notifications right now.",
     "goToSettings": "Open Auto-Sync Settings",
     "rawNotification": "Original notification",
-    "privacyNote": "100% private and local. DompetKu never accesses your bank logins or sends notification text anywhere."
+    "privacyNote": "100% private and local. DompetKu never accesses your bank logins or sends notification text anywhere.",
+    "transferDetected": "Possible Transfer Detected",
+    "mergeAsTransfer": "Merge as Transfer",
+    "mergedAsTransfer": "Merged as transfer!"
+  },
+  "chat": {
+    "placeholder": "e.g. coffee 25k gopay",
+    "welcome": "Hi! Type naturally to log transactions or ask questions:\n• \"coffee 25k gopay\"\n• \"lunch 35k, parking 5k\"\n• \"salary 5m bank\"\n• \"transfer 200k bank to gopay\"\n• \"balance?\" or \"this month?\"",
+    "clearConfirmTitle": "Clear Chat History",
+    "clearConfirmDesc": "Delete all chat messages? (Logged transactions are kept.)",
+    "loggedSingle": "Saved {{type}}: {{note}} • {{amount}} ({{account}} • {{category}})",
+    "loggedMulti": "Saved {{count}} transaction(s) (total {{total}}):",
+    "loggedTransfer": "Transferred {{amount}} from {{from}} to {{to}}.",
+    "undoneLabel": "Undone",
+    "undo": "Undo",
+    "balanceReply": "Total balance: {{total}}",
+    "balanceAccountReply": "{{account}} balance: {{amount}}",
+    "monthlyReply": "This month:\n• Income: {{income}}\n• Expense: {{expense}}\n• Net: {{net}}",
+    "unknownHint": "I couldn't recognize a transaction or query. Try \"coffee 25k gopay\", \"transfer 100k bank to gopay\", or \"balance?\".",
+    "chipBalance": "Balance?",
+    "chipMonth": "This month?",
+    "chipSampleExpense": "coffee 25k",
+    "chipSampleTransfer": "transfer 100k bca to gopay",
+    "noAccounts": "Please create an account first.",
+    "noCategories": "Please create a category first.",
+    "openChat": "Chat"
   }
 }

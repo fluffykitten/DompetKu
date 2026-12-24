@@ -29,18 +29,20 @@ import AccountTransferScreen from '../screens/AccountTransferScreen';
 import { WidgetSettingsScreen } from '../screens/WidgetSettingsScreen';
 import AutoSyncSettingsScreen from '../screens/AutoSyncSettingsScreen';
 import PendingTransactionsScreen from '../screens/PendingTransactionsScreen';
+import ChatInputScreen from '../screens/ChatInputScreen';
 
 // Navigation parameter types
 export type RootStackParamList = {
   Onboarding: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
-  AddTransaction: { transaction?: Partial<Transaction>; pendingTransactionId?: number };
+  AddTransaction: { transaction?: Partial<Transaction>; pendingTransactionId?: number; learnMerchant?: boolean };
   Categories: undefined;
   Accounts: undefined;
   AccountTransfer: undefined;
   WidgetSettings: undefined;
   AutoSyncSettings: undefined;
   PendingTransactions: undefined;
+  ChatInput: undefined;
 };
 
 export type MainTabParamList = {
@@ -61,7 +63,9 @@ function TabNavigator() {
 
   return (
     <Tab.Navigator
+      detachInactiveScreens={true}
       screenOptions={({ route }) => ({
+        freezeOnBlur: true,
         tabBarIcon: ({ focused, color, size }) => {
           let iconName: keyof typeof MaterialCommunityIcons.glyphMap = 'home';
 
@@ -235,6 +239,8 @@ export default function AppNavigator() {
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{
+          freezeOnBlur: true,
+          animation: 'ios_from_right',
           headerStyle: {
             backgroundColor: colors.surface,
           },
@@ -293,6 +299,14 @@ export default function AppNavigator() {
           name="PendingTransactions" 
           component={PendingTransactionsScreen} 
           options={{ title: t('navigation.pendingTransactions') }}
+        />
+        <Stack.Screen 
+          name="ChatInput" 
+          component={ChatInputScreen} 
+          options={{ 
+            title: t('navigation.chatInput'),
+            presentation: 'modal',
+          }}
         />
       </Stack.Navigator>
     </NavigationContainer>

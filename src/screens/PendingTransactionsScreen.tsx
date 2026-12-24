@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Alert,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -24,6 +25,7 @@ import {
   getProviderMeta,
   syncPendingNotifications,
 } from '../services/notificationSyncService';
+import { hapticSuccess } from '../utils/haptics';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -86,6 +88,49 @@ export default function PendingTransactionsScreen() {
   const isItemApprovable = (item: PendingTransaction) =>
     Boolean(item.suggested_account_id && item.account_name && item.suggested_category_id && item.category_name);
 
+  // Detect likely transfer pairs (same amount, opposite type, distinct accounts, within 2 minutes)
+  const transferPairs = useMemo(() => {
+    const pairs: Array<{ expense: PendingTransaction; income: PendingTransaction }> = [];
+    const usedIds = new Set<number>();
+    const expenses = items.filter((i) => i.type === 'expense' && i.suggested_account_id && i.account_name);
+    const incomes = items.filter((i) => i.type === 'income' && i.suggested_account_id && i.account_name);
+
+    for (const exp of expenses) {
+      if (usedIds.has(exp.id)) continue;
+      const expTime = new Date(exp.date).getTime();
+      const match = incomes.find((inc) => {
+        if (usedIds.has(inc.id)) return false;
+        if (inc.amount !== exp.amount) return false;
+        if (inc.suggested_account_id === exp.suggested_account_id) return false;
+        const incTime = new Date(inc.date).getTime();
+        return Math.abs(expTime - incTime) <= 120_000;
+      });
+      if (match) {
+        usedIds.add(exp.id);
+        usedIds.add(match.id);
+        pairs.push({ expense: exp, income: match });
+      }
+    }
+    return pairs;
+  }, [items]);
+
+  const handleMergeTransfer = async (expense: PendingTransaction, income: PendingTransaction) => {
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const merged = await pendingTransactionRepo.mergeAsTransfer(expense, income);
+      if (merged) {
+        hapticSuccess();
+        Alert.alert(t('common.success'), t('autoSync.mergedAsTransfer'));
+      }
+      await loadPending();
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleApprove = async (item: PendingTransaction) => {
     if (busyIds[item.id] || bulkBusy) return;
     if (!isItemApprovable(item)) {
@@ -100,6 +145,7 @@ export default function PendingTransactionsScreen() {
     try {
       const txId = await pendingTransactionRepo.approveTransaction(item);
       if (txId) {
+        hapticSuccess();
         setItems((prev) => prev.filter((p) => p.id !== item.id));
       } else {
         await loadPending();
@@ -213,7 +259,9 @@ export default function PendingTransactionsScreen() {
       minute: '2-digit',
     });
 
-    return (
+    const keyExtractor = useCallback((item: PendingTransaction) => item.id.toString(), []);
+
+  return (
       <View
         style={[
           styles.card,
@@ -321,6 +369,8 @@ export default function PendingTransactionsScreen() {
     );
   };
 
+  const keyExtractor = useCallback((item: PendingTransaction) => item.id.toString(), []);
+
   return (
     <SafeAreaView
       edges={['bottom', 'left', 'right']}
@@ -348,8 +398,51 @@ export default function PendingTransactionsScreen() {
 
       <FlatList
         data={items}
-        keyExtractor={(item) => item.id.toString()}
+        keyExtractor={keyExtractor}
         renderItem={renderItem}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
+        ListHeaderComponent={
+          transferPairs.length > 0 ? (
+            <View style={{ marginBottom: 4 }}>
+              {transferPairs.map(({ expense, income }) => (
+                <View
+                  key={`${expense.id}_${income.id}`}
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: colors.primary + '12',
+                      borderColor: colors.primary + '45',
+                    },
+                  ]}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                    <MaterialCommunityIcons name="swap-horizontal-circle" size={20} color={colors.primary} style={{ marginRight: 8 }} />
+                    <Text style={[Typography.bodySmall, { color: colors.text, fontWeight: '700', flex: 1 }]}>
+                      {t('autoSync.transferDetected')}
+                    </Text>
+                  </View>
+                  <Text style={[Typography.caption, { color: colors.textSecondary, marginBottom: 10 }]}>
+                    {expense.account_name} → {income.account_name} • {formatCurrency(expense.amount)}
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.approveBtn, { backgroundColor: colors.primary, alignSelf: 'flex-start' }]}
+                    onPress={() => handleMergeTransfer(expense, income)}
+                    disabled={bulkBusy}
+                  >
+                    <MaterialCommunityIcons name="call-merge" size={16} color="#fff" />
+                    <Text style={[styles.actionBtnText, { color: '#fff' }]}>
+                      {t('autoSync.mergeAsTransfer')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          ) : null
+        }
         contentContainerStyle={
           items.length === 0 ? styles.emptyContainer : styles.listContent
         }

@@ -3,6 +3,10 @@ import { StyleSheet, View } from 'react-native';
 import { useEffect, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { enableFreeze } from 'react-native-screens';
+
+// Freeze inactive tabs/screens so they never compete for JS/UI frames
+enableFreeze(true);
 
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { CurrencyProvider } from './src/context/CurrencyContext';

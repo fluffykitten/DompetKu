@@ -119,4 +119,34 @@ export const pendingTransactionRepo = {
       return txId;
     });
   },
+
+  mergeAsTransfer: async (
+    expenseItem: PendingTransaction,
+    incomeItem: PendingTransaction
+  ): Promise<boolean> => {
+    if (
+      !expenseItem.suggested_account_id ||
+      !incomeItem.suggested_account_id ||
+      expenseItem.suggested_account_id === incomeItem.suggested_account_id
+    ) {
+      return false;
+    }
+
+    return await withTransaction(async () => {
+      const claim = await executeSql(
+        `UPDATE pending_transactions SET status = 'approved' WHERE id IN (?, ?) AND status = 'pending'`,
+        [expenseItem.id, incomeItem.id]
+      );
+      if (claim.changes !== 2) {
+        throw new Error('Pending items already processed');
+      }
+
+      await transactionRepo.transfer(
+        expenseItem.suggested_account_id!,
+        incomeItem.suggested_account_id!,
+        expenseItem.amount
+      );
+      return true;
+    });
+  },
 };

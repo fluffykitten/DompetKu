@@ -1,11 +1,16 @@
-import React from 'react';
-import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTranslation } from 'react-i18next';
+import { hapticLight } from '../utils/haptics';
+
+const HIDE_BALANCE_KEY = '@dompetku_hide_balance';
+const MASKED_VALUE = '••••••';
 
 interface BalanceCardProps {
   totalBalance: number;
@@ -14,7 +19,7 @@ interface BalanceCardProps {
   currencyCode?: string;
 }
 
-export default function BalanceCard({
+const BalanceCard = React.memo(function BalanceCard({
   totalBalance,
   monthlyIncome,
   monthlyExpense,
@@ -23,6 +28,24 @@ export default function BalanceCard({
   const { t } = useTranslation();
   const { formatCurrency } = useCurrency();
   const { width } = useWindowDimensions();
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem(HIDE_BALANCE_KEY)
+      .then((val) => {
+        if (val === 'true') setHidden(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  const toggleHidden = () => {
+    hapticLight();
+    setHidden((prev) => {
+      const next = !prev;
+      AsyncStorage.setItem(HIDE_BALANCE_KEY, next ? 'true' : 'false').catch(() => {});
+      return next;
+    });
+  };
 
   return (
     <LinearGradient
@@ -34,16 +57,29 @@ export default function BalanceCard({
         {
           width: width - 40,
           shadowColor: colors.primary,
-        }
+        },
       ]}
     >
       <View style={styles.topSection}>
-        <View>
-          <Text style={[styles.label, { color: 'rgba(255,255,255,0.8)' }]}>
-            {t('dashboard.totalBalance', {defaultValue: 'Total Saldo'})}
-          </Text>
+        <View style={{ flex: 1, paddingRight: 12 }}>
+          <View style={styles.labelRow}>
+            <Text style={[styles.label, { color: 'rgba(255,255,255,0.85)' }]}>
+              {t('dashboard.totalBalance', { defaultValue: 'Total Saldo' })}
+            </Text>
+            <TouchableOpacity
+              onPress={toggleHidden}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.eyeButton}
+            >
+              <MaterialCommunityIcons
+                name={hidden ? 'eye-off-outline' : 'eye-outline'}
+                size={18}
+                color="rgba(255,255,255,0.85)"
+              />
+            </TouchableOpacity>
+          </View>
           <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.balance, Typography.amount, { color: '#ffffff' }]}>
-            {formatCurrency(totalBalance)}
+            {hidden ? MASKED_VALUE : formatCurrency(totalBalance)}
           </Text>
         </View>
         <View style={styles.iconContainer}>
@@ -57,30 +93,32 @@ export default function BalanceCard({
         <View style={styles.statItem}>
           <View style={styles.statHeader}>
             <View style={[styles.bullet, { backgroundColor: '#00E5A8' }]} />
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.8)', flex: 1 }]}>
+            <Text numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.8)', flex: 1 }]}>
               {t('common.income')}
             </Text>
           </View>
           <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
-            {formatCurrency(monthlyIncome)}
+            {hidden ? MASKED_VALUE : formatCurrency(monthlyIncome)}
           </Text>
         </View>
 
         <View style={styles.statItem}>
           <View style={styles.statHeader}>
             <View style={[styles.bullet, { backgroundColor: '#FF8585' }]} />
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.8)', flex: 1 }]}>
+            <Text numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.8)', flex: 1 }]}>
               {t('common.expense')}
             </Text>
           </View>
           <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
-            {formatCurrency(monthlyExpense)}
+            {hidden ? MASKED_VALUE : formatCurrency(monthlyExpense)}
           </Text>
         </View>
       </View>
     </LinearGradient>
   );
-}
+});
+
+export default BalanceCard;
 
 const styles = StyleSheet.create({
   container: {
@@ -99,13 +137,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
   label: {
     fontSize: 14,
     fontWeight: '500',
-    marginBottom: 4,
+  },
+  eyeButton: {
+    marginLeft: 8,
+    padding: 2,
   },
   balance: {
-    // defined by Typography
+    fontVariant: ['tabular-nums'],
   },
   iconContainer: {
     width: 48,
@@ -142,6 +188,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   statAmount: {
-    // defined by Typography
+    fontVariant: ['tabular-nums'],
   },
 });

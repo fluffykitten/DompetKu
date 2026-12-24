@@ -1,28 +1,37 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
-  TextInput, Alert, RefreshControl
+  View, Text, StyleSheet, SectionList, TouchableOpacity,
+  TextInput, Alert, RefreshControl, InteractionManager, Platform
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
+import { useCurrency } from '../context/CurrencyContext';
 import { fetchAll } from '../database/db';
 import { Transaction, TransactionType } from '../types';
-import { useTransactions } from '../hooks/useTransactions';
+import { transactionRepo } from '../database/repositories/transactionRepo';
+import { formatDate } from '../utils/dateUtils';
+import { hapticLight } from '../utils/haptics';
 
 import TransactionItem from '../components/TransactionItem';
 import TransactionOptionsModal from '../components/TransactionOptionsModal';
 import TransactionFilterModal from '../components/TransactionFilterModal';
 import { useTranslation } from 'react-i18next';
 
+interface TransactionSection {
+  dateKey: string;
+  title: string;
+  dailyNet: number;
+  data: Transaction[];
+}
+
 export default function TransactionsScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
   const { t, i18n } = useTranslation();
-
-  const { deleteTransaction } = useTransactions();
+  const { formatCurrency } = useCurrency();
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,6 +49,7 @@ export default function TransactionsScreen() {
   const [isFilterVisible, setIsFilterVisible] = useState(false);
 
   const requestIdRef = useRef(0);
+  const isFirstFocusRef = useRef(true);
 
   // Debounce search input
   useEffect(() => {
@@ -138,19 +148,62 @@ export default function TransactionsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      loadTransactions();
+      if (isFirstFocusRef.current) {
+        isFirstFocusRef.current = false;
+        loadTransactions();
+        return;
+      }
+      const task = InteractionManager.runAfterInteractions(() => {
+        loadTransactions();
+      });
+      return () => task.cancel();
     }, [loadTransactions])
   );
 
-  const handleTransactionPress = (transaction: Transaction) => {
+  // Group transactions by YYYY-MM-DD with daily net subtotal
+  const sections = useMemo<TransactionSection[]>(() => {
+    const map = new Map<string, Transaction[]>();
+    for (const tx of transactions) {
+      const dateKey = (tx.date || '').slice(0, 10);
+      const list = map.get(dateKey);
+      if (list) {
+        list.push(tx);
+      } else {
+        map.set(dateKey, [tx]);
+      }
+    }
+    const result: TransactionSection[] = [];
+    for (const [dateKey, data] of map.entries()) {
+      const dailyNet = data.reduce(
+        (sum, tx) => sum + (tx.type === 'income' ? tx.amount : -tx.amount),
+        0
+      );
+      result.push({
+        dateKey,
+        title: formatDate(`${dateKey}T12:00:00`),
+        dailyNet,
+        data,
+      });
+    }
+    return result;
+  }, [transactions, i18n.language]);
+
+  const handleTransactionPress = useCallback((transaction: Transaction) => {
     setSelectedTx(transaction);
-  };
+  }, []);
 
-  const handleEditTx = (transaction: Transaction) => {
+  const handleEditTx = useCallback((transaction: Transaction) => {
     (navigation as any).navigate('AddTransaction', { transaction });
-  };
+  }, [navigation]);
 
-  const confirmDelete = (transaction: Transaction) => {
+  const handleAddPress = useCallback(() => {
+    hapticLight();
+    (navigation as any).navigate('AddTransaction', {
+      transaction: { type: 'expense' },
+    });
+  }, [navigation]);
+
+  const confirmDelete = useCallback((transaction: Transaction) => {
     Alert.alert(
       t('transactions.deleteConfirmTitle'),
       t('transactions.deleteConfirmDesc'),
@@ -161,7 +214,7 @@ export default function TransactionsScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await deleteTransaction(transaction.id);
+              await transactionRepo.delete(transaction.id);
               await loadTransactions();
             } catch (e: any) {
               Alert.alert(t('common.error'), e?.message || t('common.error'));
@@ -170,7 +223,44 @@ export default function TransactionsScreen() {
         },
       ]
     );
-  };
+  }, [t, loadTransactions]);
+
+  const renderItem = useCallback(
+    ({ item }: { item: Transaction }) => (
+      <View style={styles.itemWrapper}>
+        <TransactionItem
+          transaction={item}
+          onPress={handleTransactionPress}
+          showDate={false}
+        />
+      </View>
+    ),
+    [handleTransactionPress]
+  );
+
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: TransactionSection }) => {
+      const isPositive = section.dailyNet >= 0;
+      return (
+        <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            {section.title}
+          </Text>
+          <Text
+            style={[
+              styles.sectionTotal,
+              { color: isPositive ? colors.income : colors.expense },
+            ]}
+          >
+            {isPositive ? '+' : '-'}{formatCurrency(Math.abs(section.dailyNet))}
+          </Text>
+        </View>
+      );
+    },
+    [colors.background, colors.textSecondary, colors.income, colors.expense, formatCurrency]
+  );
+
+  const keyExtractor = useCallback((item: Transaction) => item.id.toString(), []);
 
   const emptyComponent = useMemo(
     () => (
@@ -235,25 +325,46 @@ export default function TransactionsScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* List */}
-      <FlatList
-        data={transactions}
-        keyExtractor={(item) => item.id.toString()}
+      {/* Grouped SectionList */}
+      <SectionList
+        sections={sections}
+        keyExtractor={keyExtractor}
         contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={loadTransactions} />
         }
-        renderItem={({ item }) => (
-          <View style={styles.itemWrapper}>
-            <TransactionItem
-              transaction={item}
-              onPress={handleTransactionPress}
-              showDate={true}
-            />
-          </View>
-        )}
+        renderItem={renderItem}
+        renderSectionHeader={renderSectionHeader}
         ListEmptyComponent={emptyComponent}
       />
+
+      {/* Quick Chat FAB */}
+      <TouchableOpacity
+        style={[styles.chatFab, { backgroundColor: colors.surface, borderColor: colors.primary }]}
+        onPress={() => {
+          hapticLight();
+          (navigation as any).navigate('ChatInput');
+        }}
+        activeOpacity={0.85}
+      >
+        <MaterialCommunityIcons name="chat-processing-outline" size={22} color={colors.primary} />
+      </TouchableOpacity>
+
+      {/* Quick Add FAB */}
+      <TouchableOpacity
+        style={[styles.fab, { backgroundColor: colors.primary }]}
+        onPress={handleAddPress}
+        activeOpacity={0.85}
+      >
+        <MaterialCommunityIcons name="plus" size={28} color="#fff" />
+      </TouchableOpacity>
 
       <TransactionOptionsModal
         visible={!!selectedTx}
@@ -339,13 +450,60 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 16,
-    paddingTop: 8,
+    paddingTop: 4,
     paddingBottom: 100,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    marginTop: 6,
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  sectionTotal: {
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   itemWrapper: {
     marginBottom: 8,
     borderRadius: 12,
     overflow: 'hidden',
+  },
+  chatFab: {
+    position: 'absolute',
+    right: 24,
+    bottom: 88,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+  },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    bottom: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
   },
   emptyContainer: {
     alignItems: 'center',

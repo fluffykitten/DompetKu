@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, ScrollView,
   Modal, TextInput, KeyboardAvoidingView, Platform, Alert
@@ -115,6 +115,26 @@ export default function CategoriesScreen() {
     }
   };
 
+  const keyExtractor = useCallback((item: any) => item.id.toString(), []);
+
+  const renderCategoryItem = useCallback(({ item }: { item: any }) => (
+    <TouchableOpacity
+      style={[styles.gridItem, { backgroundColor: colors.surface }]}
+      onPress={() => handleOpenEdit(item)}
+      onLongPress={() => handleDelete(item)}
+    >
+      <View style={[styles.iconWrapper, { backgroundColor: item.color + '20' }]}>
+        <MaterialCommunityIcons name={item.icon as any} size={28} color={item.color} />
+      </View>
+      <Text style={[styles.itemName, { color: colors.text }]} numberOfLines={2}>
+        {item.name}
+      </Text>
+      {item.is_default === 1 && (
+        <MaterialCommunityIcons name="lock" size={12} color={colors.textLight} style={styles.lockIcon} />
+      )}
+    </TouchableOpacity>
+  ), [colors.surface, colors.text, colors.textLight]);
+
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
       
@@ -141,26 +161,15 @@ export default function CategoriesScreen() {
       {/* Categories Grid */}
       <FlatList
         data={categories}
-        keyExtractor={(item) => item.id.toString()}
+        keyExtractor={keyExtractor}
         numColumns={3}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={15}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={styles.listContent}
-        renderItem={({ item }) => (
-          <TouchableOpacity 
-            style={[styles.gridItem, { backgroundColor: colors.surface }]}
-            onPress={() => handleOpenEdit(item)}
-            onLongPress={() => handleDelete(item)}
-          >
-            <View style={[styles.iconWrapper, { backgroundColor: item.color + '20' }]}>
-              <MaterialCommunityIcons name={item.icon as any} size={28} color={item.color} />
-            </View>
-            <Text style={[styles.itemName, { color: colors.text }]} numberOfLines={2}>
-              {item.name}
-            </Text>
-            {item.is_default === 1 && (
-              <MaterialCommunityIcons name="lock" size={12} color={colors.textLight} style={styles.lockIcon} />
-            )}
-          </TouchableOpacity>
-        )}
+        renderItem={renderCategoryItem}
       />
 
       {/* FAB */}

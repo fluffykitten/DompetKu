@@ -21,7 +21,7 @@ interface ChartCardProps {
   formatYLabel?: (yValue: string) => string;
 }
 
-export default function ChartCard({ 
+const ChartCard = React.memo(function ChartCard({ 
   title, 
   type, 
   data, 
@@ -135,7 +135,9 @@ export default function ChartCard({
       )}
     </View>
   );
-}
+});
+
+export default ChartCard;
 
 const styles = StyleSheet.create({
   container: {

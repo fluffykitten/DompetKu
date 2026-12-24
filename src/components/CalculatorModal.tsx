@@ -8,6 +8,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useTranslation } from 'react-i18next';
 import { useCurrency } from '../context/CurrencyContext';
+import { hapticLight } from '../utils/haptics';
 
 // Safe recursive-descent arithmetic evaluator (+, -, *, /, decimals, unary minus)
 export function evaluateMathExpression(expr: string): string {
@@ -135,6 +136,7 @@ export default function CalculatorModal({
   };
 
   const handlePress = (value: string) => {
+    hapticLight();
     if (expression === 'Error') {
       setExpression(value);
       calculateOnFly(value);
@@ -180,6 +182,7 @@ export default function CalculatorModal({
   };
 
   const handleDelete = () => {
+    hapticLight();
     if (expression === 'Error') {
       setExpression('');
       setResult('');
@@ -191,6 +194,7 @@ export default function CalculatorModal({
   };
 
   const handleClear = () => {
+    hapticLight();
     setExpression('');
     setResult('');
   };
@@ -208,6 +212,7 @@ export default function CalculatorModal({
   };
 
   const handleEqual = () => {
+    hapticLight();
     const res = evaluateMathExpression(expression);
     if (res && res !== 'Error') {
       setExpression(res);

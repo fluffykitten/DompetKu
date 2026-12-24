@@ -13,7 +13,7 @@ interface BudgetProgressBarProps {
   showDetails?: boolean;
 }
 
-export default function BudgetProgressBar({ 
+const BudgetProgressBar = React.memo(function BudgetProgressBar({ 
   label,
   spent,
   total,
@@ -69,7 +69,9 @@ export default function BudgetProgressBar({
       )}
     </View>
   );
-}
+});
+
+export default BudgetProgressBar;
 
 const styles = StyleSheet.create({
   container: {

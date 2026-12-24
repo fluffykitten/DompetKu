@@ -7,6 +7,16 @@ export type AccountType = 'cash' | 'bank' | 'ewallet';
 export type ThemeMode = 'light' | 'dark';
 export type SyncProvider = 'gopay' | 'shopeepay' | 'livin';
 export type PendingTransactionStatus = 'pending' | 'approved' | 'dismissed';
+export type ChatSender = 'user' | 'bot';
+
+export interface ChatMessage {
+  id: number;
+  sender: ChatSender;
+  text: string;
+  tx_ids_json: string | null;
+  is_undone: number;
+  created_at: string;
+}
 
 export interface RawNotificationPayload {
   id: string;

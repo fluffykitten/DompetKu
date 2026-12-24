@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
@@ -14,7 +14,7 @@ interface TransactionItemProps {
   showDate?: boolean;
 }
 
-export default function TransactionItem({ 
+const TransactionItem = React.memo(function TransactionItem({ 
   transaction, 
   onPress,
   showDate = false
@@ -24,6 +24,14 @@ export default function TransactionItem({
   const { t } = useTranslation();
 
   const isIncome = transaction.type === 'income';
+  const formattedAmount = useMemo(
+    () => formatCurrency(transaction.amount),
+    [formatCurrency, transaction.amount]
+  );
+  const formattedDate = useMemo(
+    () => (showDate ? formatDate(transaction.date) : ''),
+    [showDate, transaction.date]
+  );
 
   return (
     <TouchableOpacity
@@ -52,7 +60,7 @@ export default function TransactionItem({
               { color: isIncome ? colors.income : colors.expense }
             ]}
           >
-            {isIncome ? '+' : '-'}{formatCurrency(transaction.amount)}
+            {isIncome ? '+' : '-'}{formattedAmount}
           </Text>
         </View>
         
@@ -68,7 +76,7 @@ export default function TransactionItem({
               <>
                 {transaction.note && <Text style={[styles.dot, { color: colors.textLight }]}>•</Text>}
                 <Text style={[styles.date, Typography.caption, { color: colors.textSecondary }]}>
-                  {formatDate(transaction.date)}
+                  {formattedDate}
                 </Text>
               </>
             )}
@@ -88,7 +96,9 @@ export default function TransactionItem({
       </View>
     </TouchableOpacity>
   );
-}
+});
+
+export default TransactionItem;
 
 const styles = StyleSheet.create({
   container: {
@@ -122,6 +132,7 @@ const styles = StyleSheet.create({
   },
   amount: {
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   bottomRow: {
     flexDirection: 'row',

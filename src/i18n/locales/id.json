@@ -40,7 +40,8 @@
     "categories": "Kategori",
     "accounts": "Akun Keuangan",
     "autoSync": "Auto-Sync Notifikasi",
-    "pendingTransactions": "Transaksi Tertunda"
+    "pendingTransactions": "Transaksi Tertunda",
+    "chatInput": "Catat via Chat"
   },
   "dashboard": {
     "greeting": "Halo,",
@@ -307,6 +308,31 @@
     "emptyDesc": "Tidak ada transaksi tertunda dari notifikasi saat ini.",
     "goToSettings": "Buka Pengaturan Auto-Sync",
     "rawNotification": "Notifikasi asli",
-    "privacyNote": "100% privat dan lokal. DompetKu tidak pernah mengakses login bank atau mengirim isi notifikasi keluar perangkat."
+    "privacyNote": "100% privat dan lokal. DompetKu tidak pernah mengakses login bank atau mengirim isi notifikasi keluar perangkat.",
+    "transferDetected": "Kemungkinan Transfer Terdeteksi",
+    "mergeAsTransfer": "Gabung sebagai Transfer",
+    "mergedAsTransfer": "Berhasil digabung sebagai transfer!"
+  },
+  "chat": {
+    "placeholder": "contoh: kopi 25rb gopay",
+    "welcome": "Halo! Ketik transaksi atau pertanyaan secara santai:\n• \"kopi 25rb gopay\"\n• \"makan 35k, parkir 5k\"\n• \"gaji 5jt bca\"\n• \"transfer 200k bca ke gopay\"\n• \"saldo?\" atau \"bulan ini?\"",
+    "clearConfirmTitle": "Hapus Riwayat Chat",
+    "clearConfirmDesc": "Hapus semua pesan chat? (Transaksi yang sudah tercatat tidak ikut terhapus.)",
+    "loggedSingle": "Tercatat {{type}}: {{note}} • {{amount}} ({{account}} • {{category}})",
+    "loggedMulti": "Tercatat {{count}} transaksi (total {{total}}):",
+    "loggedTransfer": "Transfer {{amount}} dari {{from}} ke {{to}}.",
+    "undoneLabel": "Dibatalkan",
+    "undo": "Batal",
+    "balanceReply": "Total saldo: {{total}}",
+    "balanceAccountReply": "Saldo {{account}}: {{amount}}",
+    "monthlyReply": "Bulan ini:\n• Pemasukan: {{income}}\n• Pengeluaran: {{expense}}\n• Bersih: {{net}}",
+    "unknownHint": "Saya belum mengenali transaksi atau pertanyaan itu. Coba \"kopi 25rb gopay\", \"transfer 100k bca ke gopay\", atau \"saldo?\".",
+    "chipBalance": "Saldo?",
+    "chipMonth": "Bulan ini?",
+    "chipSampleExpense": "kopi 25rb",
+    "chipSampleTransfer": "transfer 100k bca ke gopay",
+    "noAccounts": "Buat akun terlebih dahulu.",
+    "noCategories": "Buat kategori terlebih dahulu.",
+    "openChat": "Chat"
   }
 }
