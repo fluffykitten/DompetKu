@@ -25,7 +25,8 @@
         "foregroundImage": "./assets/icon.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.fluffykitteninc.dompetkufluffykitten"
+      "package": "com.fluffykitteninc.dompetkufluffykitten",
+      "versionCode": 2
     },
     "web": {
       "favicon": "./assets/icon.png"

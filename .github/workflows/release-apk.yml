@@ -67,11 +67,50 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare APK artifact
+      - name: Sign & Verify Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         shell: bash
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk "${{ steps.meta.outputs.apk_name }}"
-          ls -lh "${{ steps.meta.outputs.apk_name }}"
+          KS_PATH="/tmp/dompetku-release.p12"
+          KS_PASS="$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n')"
+          KEY_ALIAS="$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')"
+          KEY_PASS="$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n')"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS_PATH"
+
+          # Clean up keystore even if signing fails
+          trap 'rm -f "$KS_PATH"' EXIT
+
+          # Verify keystore can be opened with Java keytool
+          keytool -list -storetype PKCS12 -keystore "$KS_PATH" -storepass "$KS_PASS" >/dev/null
+
+          # Locate latest apksigner in Android SDK build-tools
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner not found in $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          echo "Using apksigner: $APKSIGNER"
+
+          OUT_APK="${{ steps.meta.outputs.apk_name }}"
+          export KS_PASS KEY_PASS
+          "$APKSIGNER" sign \
+            --ks "$KS_PATH" \
+            --ks-type PKCS12 \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KS_PASS \
+            --key-pass env:KEY_PASS \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUT_APK" \
+            android/app/build/outputs/apk/release/app-release.apk
+
+          "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+          ls -lh "$OUT_APK"
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7
