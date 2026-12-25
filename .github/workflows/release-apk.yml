@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Resolve release tag
         id: meta
@@ -144,4 +146,17 @@ jobs:
             sleep 10
           done
           echo "Release $TAG not found; creating release with APK attached."
-          gh release create "$TAG" "$APK" --title "DompetKu $TAG" --generate-notes
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          {
+            echo "## What's Changed"
+            if [ -n "$PREV_TAG" ]; then
+              git log --no-merges --pretty=format:"- %s (%h)" "${PREV_TAG}..${TAG}"
+              echo ""
+              echo ""
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
+            else
+              git log -n 20 --no-merges --pretty=format:"- %s (%h)" "${TAG}"
+              echo ""
+            fi
+          } > /tmp/release-notes.md
+          gh release create "$TAG" "$APK" --title "DompetKu $TAG" --notes-file /tmp/release-notes.md
