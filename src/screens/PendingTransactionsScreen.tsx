@@ -259,9 +259,7 @@ export default function PendingTransactionsScreen() {
       minute: '2-digit',
     });
 
-    const keyExtractor = useCallback((item: PendingTransaction) => item.id.toString(), []);
-
-  return (
+    return (
       <View
         style={[
           styles.card,
