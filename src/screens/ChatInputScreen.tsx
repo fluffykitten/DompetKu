@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -146,9 +146,11 @@ export default function ChatInputScreen() {
     });
   }, [navigation, handleClearChat, colors.primary, colors.textSecondary, t]);
 
+  const reversedMessages = useMemo(() => [...messages].reverse(), [messages]);
+
   const scrollToEnd = () => {
     setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: true });
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
     }, 80);
   };
 
@@ -536,12 +538,12 @@ export default function ChatInputScreen() {
       >
         <FlatList
           ref={listRef}
-          data={messages}
+          data={reversedMessages}
+          inverted={reversedMessages.length > 0}
           keyExtractor={(item) => item.id.toString()}
           renderItem={renderMessage}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
           ListHeaderComponent={
             messages.length === 0 ? (
               <View style={[styles.msgRow, styles.msgRowBot]}>

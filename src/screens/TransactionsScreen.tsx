@@ -160,6 +160,7 @@ export default function TransactionsScreen() {
   const requestIdRef = useRef(0);
   const isFirstFocusRef = useRef(true);
   const lastRevRef = useRef(-1);
+  const lastQueryKeyRef = useRef('');
 
   // Resolve active account/category names for removable filter pills
   useEffect(() => {
@@ -242,6 +243,8 @@ export default function TransactionsScreen() {
     setFilterCategory(categoryId);
   };
 
+  const queryKey = `${currentYear}-${currentMonth}|${filterType}|${filterAccount}|${filterCategory}|${debouncedQuery}`;
+
   const loadTransactions = useCallback(async (silent = false) => {
     const requestId = ++requestIdRef.current;
     try {
@@ -277,8 +280,8 @@ export default function TransactionsScreen() {
       }
 
       if (filterCategory !== 'all') {
-        query += ` AND t.category_id = ?`;
-        args.push(filterCategory);
+        query += ` AND (t.category_id = ? OR c.parent_id = ?)`;
+        args.push(filterCategory, filterCategory);
       }
 
       if (debouncedQuery) {
@@ -291,6 +294,7 @@ export default function TransactionsScreen() {
       const data = await fetchAll<Transaction>(query, args);
       if (requestId !== requestIdRef.current) return;
       lastRevRef.current = getDbRevision();
+      lastQueryKeyRef.current = queryKey;
       setTransactions(data);
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
@@ -300,7 +304,7 @@ export default function TransactionsScreen() {
         setLoading(false);
       }
     }
-  }, [filterType, filterAccount, filterCategory, debouncedQuery, currentMonth, currentYear]);
+  }, [filterType, filterAccount, filterCategory, debouncedQuery, currentMonth, currentYear, queryKey]);
 
   const commitPendingDelete = useCallback(
     async (explicitTx?: Transaction | null) => {
@@ -342,7 +346,7 @@ export default function TransactionsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (isFirstFocusRef.current) {
+      if (isFirstFocusRef.current || queryKey !== lastQueryKeyRef.current) {
         isFirstFocusRef.current = false;
         loadTransactions();
       } else if (getDbRevision() !== lastRevRef.current) {
@@ -362,7 +366,7 @@ export default function TransactionsScreen() {
           commitPendingDelete(pendingDeleteRef.current);
         }
       };
-    }, [loadTransactions, commitPendingDelete])
+    }, [loadTransactions, commitPendingDelete, queryKey])
   );
 
   // Group transactions by YYYY-MM-DD with daily net subtotal (excluding pending undo delete)
