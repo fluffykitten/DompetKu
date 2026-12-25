@@ -23,7 +23,7 @@ const BalanceCard = React.memo(function BalanceCard({
 }: BalanceCardProps) {
   const { colors } = useTheme();
   const { t } = useTranslation();
-  const { formatCurrency } = useCurrency();
+  const { formatCurrency, formatCompactCurrency } = useCurrency();
   const { width } = useWindowDimensions();
   const hidden = usePrivacyStore((s) => s.hideBalance);
   const hydrated = usePrivacyStore((s) => s.hydrated);
@@ -103,7 +103,7 @@ const BalanceCard = React.memo(function BalanceCard({
             </Text>
           </View>
           <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
-            {hidden ? MASKED_BALANCE : formatCurrency(monthlyIncome)}
+            {hidden ? MASKED_BALANCE : formatCompactCurrency(monthlyIncome)}
           </Text>
         </View>
 
@@ -115,7 +115,7 @@ const BalanceCard = React.memo(function BalanceCard({
             </Text>
           </View>
           <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
-            {hidden ? MASKED_BALANCE : formatCurrency(monthlyExpense)}
+            {hidden ? MASKED_BALANCE : formatCompactCurrency(monthlyExpense)}
           </Text>
         </View>
       </View>

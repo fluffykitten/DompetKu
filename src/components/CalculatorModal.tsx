@@ -1,27 +1,38 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  View, Text, StyleSheet, Modal, TouchableOpacity,
-  Platform
+  View, Text, StyleSheet, Modal, TouchableOpacity
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useTranslation } from 'react-i18next';
 import { useCurrency } from '../context/CurrencyContext';
-import { hapticLight } from '../utils/haptics';
+import { hapticLight, hapticMedium } from '../utils/haptics';
 
-// Safe recursive-descent arithmetic evaluator (+, -, *, /, decimals, unary minus)
+interface ParsedNode {
+  value: number;
+  isPercent: boolean;
+}
+
+/**
+ * Safe recursive-descent arithmetic evaluator with natural percentage support:
+ * - "100000 - 15%" => "85000"
+ * - "50000 + 11%"  => "55500"
+ * - "200000 * 10%" => "20000"
+ * - "50%"          => "0.5"
+ */
 export function evaluateMathExpression(expr: string): string {
   if (!expr) return '';
   let safeExpr = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
-  safeExpr = safeExpr.replace(/[^0-9+\-*/.]/g, '');
+  safeExpr = safeExpr.replace(/[^0-9+\-*/.%]/g, '');
   if (!safeExpr || /[+\-*/.]$/.test(safeExpr)) {
     return '';
   }
 
   let pos = 0;
 
-  const parseNumber = (): number => {
+  const parseNumber = (): ParsedNode => {
     const start = pos;
     let seenDot = false;
     while (pos < safeExpr.length) {
@@ -35,42 +46,61 @@ export function evaluateMathExpression(expr: string): string {
         break;
       }
     }
-    if (pos === start) return NaN;
+    if (pos === start) return { value: NaN, isPercent: false };
     const token = safeExpr.slice(start, pos);
-    return token === '.' ? NaN : parseFloat(token);
+    if (token === '.') return { value: NaN, isPercent: false };
+    const value = parseFloat(token);
+    let isPercent = false;
+    if (safeExpr[pos] === '%') {
+      isPercent = true;
+      pos++;
+    }
+    return { value, isPercent };
   };
 
-  const parseUnary = (): number => {
+  const parseUnary = (): ParsedNode => {
     if (safeExpr[pos] === '+') {
       pos++;
       return parseUnary();
     }
     if (safeExpr[pos] === '-') {
       pos++;
-      return -parseUnary();
+      const inner = parseUnary();
+      return { value: -inner.value, isPercent: inner.isPercent };
     }
     return parseNumber();
   };
 
-  const parseTerm = (): number => {
-    let left = parseUnary();
+  const parseTerm = (): ParsedNode => {
+    let leftNode = parseUnary();
+    let leftVal = leftNode.value;
+    let leftIsPct = leftNode.isPercent;
+
     while (pos < safeExpr.length && (safeExpr[pos] === '*' || safeExpr[pos] === '/')) {
       const op = safeExpr[pos++];
-      const right = parseUnary();
-      if (op === '*') left *= right;
-      else left /= right;
+      const rightNode = parseUnary();
+      const lhs = leftIsPct ? leftVal / 100 : leftVal;
+      const rhs = rightNode.isPercent ? rightNode.value / 100 : rightNode.value;
+      leftVal = op === '*' ? lhs * rhs : lhs / rhs;
+      leftIsPct = false;
     }
-    return left;
+
+    return { value: leftVal, isPercent: leftIsPct };
   };
 
   const parseExpr = (): number => {
-    let left = parseTerm();
+    const first = parseTerm();
+    let left = first.isPercent ? first.value / 100 : first.value;
+
     while (pos < safeExpr.length && (safeExpr[pos] === '+' || safeExpr[pos] === '-')) {
       const op = safeExpr[pos++];
-      const right = parseTerm();
-      if (op === '+') left += right;
-      else left -= right;
+      const rightNode = parseTerm();
+      const rhs = rightNode.isPercent
+        ? left * (rightNode.value / 100)
+        : rightNode.value;
+      left = op === '+' ? left + rhs : left - rhs;
     }
+
     return left;
   };
 
@@ -89,25 +119,26 @@ interface CalculatorModalProps {
   initialValue?: string | number;
 }
 
-export default function CalculatorModal({ 
-  visible, 
-  onClose, 
-  onSubmit, 
-  initialValue = '' 
+export default function CalculatorModal({
+  visible,
+  onClose,
+  onSubmit,
+  initialValue = '',
 }: CalculatorModalProps) {
   const { colors } = useTheme();
-  const { t, i18n } = useTranslation();
-  const { currency } = useCurrency();
-  
+  const { t } = useTranslation();
+  const { currency, formatCurrency } = useCurrency();
+  const insets = useSafeAreaInsets();
+
   const [expression, setExpression] = useState('');
   const [result, setResult] = useState('');
 
-  // Reset or set initial value when modal opens
   useEffect(() => {
     if (visible) {
       if (initialValue && Number(initialValue) > 0) {
-        setExpression(initialValue.toString());
-        setResult(initialValue.toString());
+        const initStr = initialValue.toString();
+        setExpression(initStr);
+        setResult(initStr);
       } else {
         setExpression('');
         setResult('');
@@ -120,147 +151,162 @@ export default function CalculatorModal({
       setResult('');
       return;
     }
-    const candidate = newExpr.replace(/[+\-×÷.]+$/, '');
-    if (!candidate) {
-      setResult('');
-      return;
-    }
-    const res = evaluateMathExpression(candidate);
-    if (res === 'Error') {
+    const evalResult = evaluateMathExpression(newExpr);
+    if (evalResult === 'Error') {
       setResult('Error');
-    } else if (res !== '') {
-      setResult(res);
-    } else {
-      setResult('');
+    } else if (evalResult) {
+      setResult(evalResult);
     }
   };
 
-  const handlePress = (value: string) => {
+  const formattedExpression = useMemo(() => {
+    if (!expression) return '0';
+    return expression
+      .replace(/\d+(?:\.\d+)?/g, (num) => {
+        const [intPart, decPart] = num.split('.');
+        const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, currency.groupSeparator);
+        return decPart !== undefined ? `${grouped}${currency.decimalSeparator}${decPart}` : grouped;
+      })
+      .replace(/\*/g, ' × ')
+      .replace(/\//g, ' ÷ ')
+      .replace(/\+/g, ' + ')
+      .replace(/-/g, ' - ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }, [expression, currency.groupSeparator, currency.decimalSeparator]);
+
+  const handlePressDigit = (val: string) => {
     hapticLight();
-    if (expression === 'Error') {
-      setExpression(value);
-      calculateOnFly(value);
+    if (expression.endsWith('%')) return;
+    if (val === '.') {
+      const lastToken = expression.split(/[+\-×÷]/).pop() || '';
+      if (lastToken.includes('.')) return;
+      const next = lastToken === '' ? `${expression}0.` : `${expression}.`;
+      setExpression(next);
       return;
     }
-
-    // Handle percentage
-    if (value === '%') {
-      if (result && result !== 'Error') {
-        const val = parseFloat(result) / 100;
-        setExpression(val.toString());
-        setResult(val.toString());
-      }
-      return;
-    }
-
-    const lastChar = expression.slice(-1);
-    const operators = ['+', '-', '×', '÷'];
-    
-    // Prevent multiple consecutive operators
-    if (operators.includes(value) && operators.includes(lastChar)) {
-      const newExpr = expression.slice(0, -1) + value;
-      setExpression(newExpr);
-      return;
-    }
-    
-    // Prevent multiple decimals in the current number token
-    if (value === '.') {
-      const currentToken = expression.split(/[+\-×÷]/).pop() || '';
-      if (currentToken.includes('.')) {
-        return;
-      }
-    }
-
-    // Prevent operator at start (except minus)
-    if (expression.length === 0 && operators.includes(value) && value !== '-') {
-      return;
-    }
-
-    const newExpr = expression + value;
-    setExpression(newExpr);
-    calculateOnFly(newExpr);
+    const next = expression === '0' ? val : `${expression}${val}`;
+    setExpression(next);
+    calculateOnFly(next);
   };
 
-  const handleDelete = () => {
+  const handlePressOperator = (op: string) => {
     hapticLight();
-    if (expression === 'Error') {
-      setExpression('');
-      setResult('');
+    if (!expression) return;
+    if (op === '%') {
+      if (/[+\-×÷.%]$/.test(expression)) return;
+      const next = `${expression}%`;
+      setExpression(next);
+      calculateOnFly(next);
       return;
     }
-    const newExpr = expression.slice(0, -1);
-    setExpression(newExpr);
-    calculateOnFly(newExpr);
+    const next = /[+\-×÷]$/.test(expression)
+      ? `${expression.slice(0, -1)}${op}`
+      : `${expression}${op}`;
+    setExpression(next);
   };
 
   const handleClear = () => {
-    hapticLight();
+    hapticMedium();
     setExpression('');
     setResult('');
   };
 
-  const handleSubmit = () => {
-    const raw = (result && result !== 'Error') ? result : expression;
-    const evaluated = evaluateMathExpression(raw) || raw;
-    const numeric = Number(evaluated);
-    const finalNumber = !Number.isFinite(numeric) || Number.isNaN(numeric)
-      ? 0
-      : Math.max(0, numeric);
-
-    onSubmit(finalNumber);
-    onClose();
-  };
-
-  const handleEqual = () => {
+  const handleBackspace = () => {
     hapticLight();
-    const res = evaluateMathExpression(expression);
-    if (res && res !== 'Error') {
-      setExpression(res);
-      setResult(res);
+    if (!expression) return;
+    const next = expression.slice(0, -1);
+    setExpression(next);
+    calculateOnFly(next);
+  };
+
+  const handleEquals = () => {
+    hapticLight();
+    if (!expression) return;
+    const evalResult = evaluateMathExpression(expression);
+    if (evalResult && evalResult !== 'Error') {
+      setExpression(evalResult);
+      setResult(evalResult);
+    } else if (evalResult === 'Error') {
+      setResult('Error');
     }
   };
 
-  const formatResultDisplay = (val: string) => {
-    if (!val || val === 'Error') return val;
-    const num = parseFloat(val);
-    if (!Number.isFinite(num) || Number.isNaN(num)) return val;
-    const locale = currency?.groupSeparator === ',' ? 'en-US' : (i18n.language === 'en' ? 'en-US' : 'id-ID');
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(num);
+  const handleSave = () => {
+    hapticLight();
+    const evalResult = evaluateMathExpression(expression) || result;
+    const numeric = Number(evalResult);
+    if (Number.isFinite(numeric) && numeric >= 0 && evalResult !== 'Error') {
+      onSubmit(numeric);
+      onClose();
+    } else if (!expression) {
+      onSubmit(0);
+      onClose();
+    }
   };
 
-  const renderButton = (label: string, type: 'number' | 'operator' | 'action' = 'number') => {
-    const isOperator = type === 'operator';
-    
-    let bgColor = colors.inputBackground;
-    let textColor = colors.text;
+  const previewValue = useMemo(() => {
+    if (result === 'Error') return 'Error';
+    const num = Number(result);
+    if (!result || !Number.isFinite(num)) return '';
+    return `= ${formatCurrency(num)}`;
+  }, [result, formatCurrency]);
 
-    if (isOperator) {
-      bgColor = colors.primary + '15';
-      textColor = colors.primary;
-    } else if (label === 'C' || label === '⌫') {
-      bgColor = colors.danger + '15';
-      textColor = colors.danger;
-    } else if (label === '=') {
-      bgColor = colors.primary;
-      textColor = '#fff';
-    }
+  const keyBgNumber = colors.background;
+  const keyBgOp = colors.primary + '18';
+  const keyBgDanger = colors.danger + '14';
+
+  const renderKey = (
+    label: string,
+    onPress: () => void,
+    variant: 'number' | 'operator' | 'danger' | 'equals' = 'number',
+    opts?: { flex?: number; onLongPress?: () => void; icon?: keyof typeof MaterialCommunityIcons.glyphMap }
+  ) => {
+    const bg =
+      variant === 'operator'
+        ? keyBgOp
+        : variant === 'danger'
+        ? keyBgDanger
+        : variant === 'equals'
+        ? colors.primary
+        : keyBgNumber;
+    const fg =
+      variant === 'operator'
+        ? colors.primary
+        : variant === 'danger'
+        ? colors.danger
+        : variant === 'equals'
+        ? '#FFFFFF'
+        : colors.text;
 
     return (
       <TouchableOpacity
         key={label}
-        style={[styles.btn, { backgroundColor: bgColor }]}
-        onPress={() => {
-          if (label === 'C') handleClear();
-          else if (label === '⌫') handleDelete();
-          else if (label === '=') handleEqual();
-          else handlePress(label);
-        }}
-        activeOpacity={0.7}
+        style={[
+          styles.key,
+          {
+            backgroundColor: bg,
+            borderColor: variant === 'equals' ? colors.primary : colors.border,
+            flex: opts?.flex ?? 1,
+          },
+        ]}
+        onPress={onPress}
+        onLongPress={opts?.onLongPress}
+        delayLongPress={350}
+        activeOpacity={0.72}
       >
-        {label === '⌫' ? (
-          <MaterialCommunityIcons name="backspace-outline" size={24} color={textColor} />
+        {opts?.icon ? (
+          <MaterialCommunityIcons name={opts.icon} size={22} color={fg} />
         ) : (
-          <Text style={[styles.btnText, { color: textColor, fontWeight: isOperator || label === '=' ? 'bold' : 'normal' }]}>
+          <Text
+            style={[
+              styles.keyText,
+              {
+                color: fg,
+                fontSize: variant === 'operator' || variant === 'equals' ? 22 : 20,
+              },
+            ]}
+          >
             {label}
           </Text>
         )}
@@ -269,85 +315,101 @@ export default function CalculatorModal({
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent={true}
-      onRequestClose={onClose}
-    >
-      <View style={styles.overlay}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.overlay, { backgroundColor: colors.modalBackground }]}>
         <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
-        
-        <View style={[styles.container, { backgroundColor: colors.surface, paddingBottom: Platform.OS === 'ios' ? 40 : 20 }]}>
-          {/* Header */}
-          <View style={[styles.header, { borderBottomColor: colors.borderLight }]}>
-            <Text style={[Typography.h4, { color: colors.text }]}>{t('common.calculator')}</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <MaterialCommunityIcons name="close" size={24} color={colors.textSecondary} />
+
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, 16) + 12,
+            },
+          ]}
+        >
+          {/* Sheet handle + header */}
+          <View style={styles.handleWrap}>
+            <View style={[styles.handle, { backgroundColor: colors.border }]} />
+          </View>
+
+          <View style={styles.headerRow}>
+            <Text style={[Typography.h4, { color: colors.text }]}>{t('common.calculator', { defaultValue: 'Calculator' })}</Text>
+            <TouchableOpacity onPress={onClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <MaterialCommunityIcons name="close" size={22} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
-          {/* Display Base */}
-          <View style={[styles.display, { backgroundColor: colors.background }]}>
-            <Text 
-              style={[styles.expressionText, { color: colors.textSecondary }]} 
-              numberOfLines={2} 
-              adjustsFontSizeToFit
+          {/* Display */}
+          <View
+            style={[
+              styles.display,
+              { backgroundColor: colors.inputBackground, borderColor: colors.border },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="head"
+              style={[styles.expressionText, { color: colors.text }]}
             >
-              {expression || '0'}
+              {formattedExpression}
             </Text>
-            <Text 
-              style={[styles.resultText, { color: colors.text }]} 
-              numberOfLines={1} 
-              adjustsFontSizeToFit
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.previewText,
+                { color: result === 'Error' ? colors.danger : colors.primary },
+              ]}
             >
-              = {formatResultDisplay(result) || '0'}
+              {previewValue || ' '}
             </Text>
           </View>
 
-          {/* Keypad Base */}
+          {/* Keypad */}
           <View style={styles.keypad}>
             <View style={styles.row}>
-              {renderButton('C', 'action')}
-              {renderButton('⌫', 'action')}
-              {renderButton('%', 'operator')}
-              {renderButton('÷', 'operator')}
+              {renderKey('C', handleClear, 'danger')}
+              {renderKey('%', () => handlePressOperator('%'), 'operator')}
+              {renderKey('⌫', handleBackspace, 'danger', {
+                icon: 'backspace-outline',
+                onLongPress: handleClear,
+              })}
+              {renderKey('÷', () => handlePressOperator('÷'), 'operator')}
             </View>
             <View style={styles.row}>
-              {renderButton('7')}
-              {renderButton('8')}
-              {renderButton('9')}
-              {renderButton('×', 'operator')}
+              {renderKey('7', () => handlePressDigit('7'))}
+              {renderKey('8', () => handlePressDigit('8'))}
+              {renderKey('9', () => handlePressDigit('9'))}
+              {renderKey('×', () => handlePressOperator('×'), 'operator')}
             </View>
             <View style={styles.row}>
-              {renderButton('4')}
-              {renderButton('5')}
-              {renderButton('6')}
-              {renderButton('-', 'operator')}
+              {renderKey('4', () => handlePressDigit('4'))}
+              {renderKey('5', () => handlePressDigit('5'))}
+              {renderKey('6', () => handlePressDigit('6'))}
+              {renderKey('-', () => handlePressOperator('-'), 'operator')}
             </View>
             <View style={styles.row}>
-              {renderButton('1')}
-              {renderButton('2')}
-              {renderButton('3')}
-              {renderButton('+', 'operator')}
+              {renderKey('1', () => handlePressDigit('1'))}
+              {renderKey('2', () => handlePressDigit('2'))}
+              {renderKey('3', () => handlePressDigit('3'))}
+              {renderKey('+', () => handlePressOperator('+'), 'operator')}
             </View>
             <View style={styles.row}>
-              {renderButton('000')}
-              {renderButton('0')}
-              {renderButton('.')}
-              {renderButton('=', 'action')}
+              {renderKey('0', () => handlePressDigit('0'), 'number', { flex: 2.06 })}
+              {renderKey(currency.decimalSeparator, () => handlePressDigit('.'))}
+              {renderKey('=', handleEquals, 'equals')}
             </View>
           </View>
-          
-          {/* Submit Button */}
-          <TouchableOpacity 
-            style={[styles.submitBtn, { backgroundColor: colors.primary }]}
-            onPress={handleSubmit}
-            activeOpacity={0.8}
+
+          {/* Save / Confirm button (padded above Android 3-button navbar) */}
+          <TouchableOpacity
+            style={[styles.saveBtn, { backgroundColor: colors.primary }]}
+            onPress={handleSave}
+            activeOpacity={0.85}
           >
-            <Text style={[Typography.button, { color: '#fff' }]}>
-              {t('common.save')}
-            </Text>
+            <MaterialCommunityIcons name="check" size={20} color="#FFFFFF" />
+            <Text style={styles.saveBtnText}>{t('common.save')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -359,71 +421,83 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.5)',
   },
   backdrop: {
     flex: 1,
   },
-  container: {
+  sheet: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingHorizontal: 20,
+    borderTopWidth: 1,
+    paddingHorizontal: 16,
     paddingTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 20,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  handleWrap: {
     alignItems: 'center',
-    paddingVertical: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    marginBottom: 16,
+    paddingVertical: 6,
   },
-  closeBtn: {
-    padding: 4,
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    paddingHorizontal: 2,
   },
   display: {
     borderRadius: 16,
-    padding: 20,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 12,
     alignItems: 'flex-end',
-    marginBottom: 20,
   },
   expressionText: {
-    fontSize: 24,
-    marginBottom: 8,
-    minHeight: 32,
-  },
-  resultText: {
-    fontSize: 36,
+    fontSize: 28,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  previewText: {
+    fontSize: 15,
+    fontWeight: '600',
+    marginTop: 4,
+    fontVariant: ['tabular-nums'],
+    minHeight: 20,
   },
   keypad: {
-    gap: 12,
+    gap: 8,
+    marginBottom: 12,
   },
   row: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 12,
+    gap: 8,
   },
-  btn: {
-    flex: 1,
-    aspectRatio: 1.25,
-    borderRadius: 16,
+  key: {
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnText: {
-    fontSize: 24,
+  keyText: {
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
-  submitBtn: {
-    marginTop: 20,
-    paddingVertical: 16,
-    borderRadius: 16,
+  saveBtn: {
+    height: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
   },
 });

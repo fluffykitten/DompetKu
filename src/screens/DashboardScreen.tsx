@@ -41,7 +41,7 @@ export default function DashboardScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<NavigationProp>();
   const { t, i18n } = useTranslation();
-  const { formatCurrency } = useCurrency();
+  const { formatCurrency, formatCompactCurrency } = useCurrency();
   const { width: screenWidth } = useWindowDimensions();
 
   const { accounts, refreshAccounts } = useAccounts();
@@ -440,7 +440,7 @@ export default function DashboardScreen() {
                   <Text style={[styles.accountBadgeName, { color: colors.textSecondary }]} numberOfLines={1}>{acc.name}</Text>
                 </View>
                 <Text numberOfLines={1} style={[styles.accountBadgeBalance, { color: colors.text, fontWeight: '700', fontVariant: ['tabular-nums'] }]}>
-                  {hideBalance ? MASKED_BALANCE : formatCurrency(acc.balance)}
+                  {hideBalance ? MASKED_BALANCE : formatCompactCurrency(acc.balance)}
                 </Text>
               </View>
             ))}

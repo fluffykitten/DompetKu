@@ -31,6 +31,10 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 
 ## 📜 Changelog
 
+### v2.6.1
+- **Fix**: Fixed Bottom Navbar icons being squeezed out of view on Android (`tabBarIconStyle` + fixed centered `48×28` pill) and fixed Transactions Quick Filter Chips collapsing vertically (`height: 44` container).
+- **UX & UI**: Added localized **Compact Large Currency Formatting** (`Rp 1,5 jt` / `Rp 1.5M`, `Rp 2,3 M` / `Rp 2.3B` for amounts `≥ 1,000,000`) on tight summary cards (`BalanceCard` income/expense pills, Dashboard Account Strip, Statistics summary & account cards); added top-right **Settings gear** header buttons to **Transactions** and **Budget** tabs; and upgraded **CalculatorModal** to a modern Accent-themed bottom sheet with `%` percentage math (`100.000 - 15%`), long-press Backspace to clear all, and bottom safe-area padding above Android's 3-button nav bar.
+
 ### v2.6.0
 - **UI Overhaul**: Custom **Accent Color Picker** in Settings (Purple, Emerald, Ocean Blue, Rose, Amber) synced live across the app & all 3 Android home screen widgets; **Crisp Slate Dark** palette (`#0B0D14` / `#141824` / `#232A3E`); flat `1px` hairline-bordered cards replacing heavy elevation shadows across Dashboard, Budget, Statistics, ChartCard, and Categories; pill active indicator in Bottom Navbar; glass-pill `BalanceCard` with decorative circles; bordered Account Strip cards with icons; and `HH:mm` bubble timestamps + pill input bar in Chat.
 - **UX Upgrades (`TransactionsScreen`)**: Quick Filter Chips (`All | Expense | Income`) + removable active Account/Category pills + `Clear` pill; Swipe Right to **Duplicate** (opens `AddTransaction` pre-filled with Today's date) and Swipe Left to **Delete** with a 5-second floating **Undo Snackbar** (deferred DB delete).

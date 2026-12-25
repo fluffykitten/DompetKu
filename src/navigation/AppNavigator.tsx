@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, TouchableOpacity, View } from 'react-native';
+import { hapticLight } from '../utils/haptics';
 import {
   NavigationContainer,
   LinkingOptions,
@@ -84,20 +85,22 @@ function TabNavigator() {
 
           return (
             <View
-              style={
-                focused
-                  ? {
-                      backgroundColor: colors.primary + '1A',
-                      borderRadius: 14,
-                      paddingHorizontal: 14,
-                      paddingVertical: 4,
-                    }
-                  : { paddingHorizontal: 14, paddingVertical: 4 }
-              }
+              style={{
+                width: 48,
+                height: 28,
+                borderRadius: 14,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: focused ? colors.primary + '1A' : 'transparent',
+              }}
             >
               <MaterialCommunityIcons name={iconName} size={22} color={color} />
             </View>
           );
+        },
+        tabBarIconStyle: {
+          width: 52,
+          height: 30,
         },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textSecondary,
@@ -139,7 +142,21 @@ function TabNavigator() {
       <Tab.Screen 
         name="Transactions" 
         component={TransactionsScreen} 
-        options={{ title: t('navigation.transactions') }}
+        options={({ navigation }) => ({
+          title: t('navigation.transactions'),
+          headerRight: () => (
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                navigation.getParent()?.navigate('Settings');
+              }}
+              style={{ paddingHorizontal: 14, paddingVertical: 6 }}
+              accessibilityLabel={t('navigation.settings')}
+            >
+              <MaterialCommunityIcons name="cog-outline" size={24} color={colors.text} />
+            </TouchableOpacity>
+          ),
+        })}
       />
       <Tab.Screen 
         name="ChatTab" 
@@ -154,7 +171,21 @@ function TabNavigator() {
       <Tab.Screen 
         name="BudgetTab" 
         component={BudgetScreen} 
-        options={{ title: t('navigation.budgets') }}
+        options={({ navigation }) => ({
+          title: t('navigation.budgets'),
+          headerRight: () => (
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                navigation.getParent()?.navigate('Settings');
+              }}
+              style={{ paddingHorizontal: 14, paddingVertical: 6 }}
+              accessibilityLabel={t('navigation.settings')}
+            >
+              <MaterialCommunityIcons name="cog-outline" size={24} color={colors.text} />
+            </TouchableOpacity>
+          ),
+        })}
       />
     </Tab.Navigator>
   );

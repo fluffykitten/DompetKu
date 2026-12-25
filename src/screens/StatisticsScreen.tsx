@@ -34,7 +34,7 @@ function formatCompactYLabel(y: string): string {
 export default function StatisticsScreen() {
   const { colors } = useTheme();
   const { t, i18n } = useTranslation();
-  const { formatCurrency } = useCurrency();
+  const { formatCurrency, formatCompactCurrency } = useCurrency();
   const navigation = useNavigation();
   const hideBalance = usePrivacyStore((s) => s.hideBalance);
   const privacyHydrated = usePrivacyStore((s) => s.hydrated);
@@ -285,7 +285,7 @@ export default function StatisticsScreen() {
               ellipsizeMode="tail"
               style={[styles.summaryValue, { color: colors.income }]}
             >
-              {formatCurrency(currentMonthSummary.income)}
+              {formatCompactCurrency(currentMonthSummary.income)}
             </Text>
           </View>
           <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -297,7 +297,7 @@ export default function StatisticsScreen() {
               ellipsizeMode="tail"
               style={[styles.summaryValue, { color: colors.expense }]}
             >
-              {formatCurrency(currentMonthSummary.expense)}
+              {formatCompactCurrency(currentMonthSummary.expense)}
             </Text>
           </View>
           <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -313,7 +313,7 @@ export default function StatisticsScreen() {
               ]}
             >
               {currentMonthSummary.net >= 0 ? '+' : '-'}
-              {formatCurrency(Math.abs(currentMonthSummary.net))}
+              {formatCompactCurrency(Math.abs(currentMonthSummary.net))}
             </Text>
           </View>
         </View>
@@ -359,7 +359,7 @@ export default function StatisticsScreen() {
               <View style={styles.accDetails}>
                 <Text style={[styles.accName, { color: colors.text }]}>{acc.account_name}</Text>
                 <Text style={[Typography.h5, { color: colors.text }]}>
-                  {hideBalance ? MASKED_BALANCE : formatCurrency(acc.balance)}
+                  {hideBalance ? MASKED_BALANCE : formatCompactCurrency(acc.balance)}
                 </Text>
               </View>
             </View>

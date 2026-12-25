@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { formatCurrencyWithSetting } from '../utils/formatCurrency';
+import { useTranslation } from 'react-i18next';
+import { formatCompactCurrencyWithSetting, formatCurrencyWithSetting } from '../utils/formatCurrency';
 
 export type CurrencyPosition = 'left' | 'right';
 
@@ -24,6 +25,7 @@ type CurrencyContextType = {
   currency: CurrencySetting;
   setCurrency: (c: CurrencySetting) => Promise<void>;
   formatCurrency: (amount: number) => string;
+  formatCompactCurrency: (amount: number) => string;
 };
 
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
@@ -31,6 +33,7 @@ const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined
 const CURRENCY_STORAGE_KEY = '@dompetku_currency_setting';
 
 export const CurrencyProvider = ({ children }: { children: ReactNode }) => {
+  const { i18n } = useTranslation();
   const [currency, setCurrencyState] = useState<CurrencySetting>(defaultCurrency);
 
   useEffect(() => {
@@ -66,9 +69,16 @@ export const CurrencyProvider = ({ children }: { children: ReactNode }) => {
     [currency]
   );
 
+  const formatCompactCurrency = useCallback(
+    (amount: number) => {
+      return formatCompactCurrencyWithSetting(amount, currency, i18n.language);
+    },
+    [currency, i18n.language]
+  );
+
   const value = useMemo(
-    () => ({ currency, setCurrency, formatCurrency }),
-    [currency, setCurrency, formatCurrency]
+    () => ({ currency, setCurrency, formatCurrency, formatCompactCurrency }),
+    [currency, setCurrency, formatCurrency, formatCompactCurrency]
   );
 
   return (

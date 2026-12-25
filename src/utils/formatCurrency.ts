@@ -21,6 +21,45 @@ export const formatCurrencyWithSetting = (
 };
 
 /**
+ * Formats large amounts (>= 1,000,000) in a compact localized form for tight summary cards.
+ * - ID: Rp 1,5 jt / Rp 2,3 M / Rp 1 T
+ * - EN: Rp 1.5M / Rp 2.3B / Rp 1T
+ */
+export const formatCompactCurrencyWithSetting = (
+  amount: number,
+  currency: CurrencySetting,
+  language: string = 'id'
+): string => {
+  const safeAmount = Number.isFinite(amount) && !Number.isNaN(amount) ? amount : 0;
+  const abs = Math.abs(safeAmount);
+  if (abs < 1_000_000) {
+    return formatCurrencyWithSetting(safeAmount, currency);
+  }
+
+  const isId = language === 'id';
+  const sign = safeAmount < 0 ? '-' : '';
+  let divisor = 1_000_000;
+  let suffix = isId ? ' jt' : 'M';
+
+  if (abs >= 1_000_000_000_000) {
+    divisor = 1_000_000_000_000;
+    suffix = isId ? ' T' : 'T';
+  } else if (abs >= 1_000_000_000) {
+    divisor = 1_000_000_000;
+    suffix = isId ? ' M' : 'B';
+  }
+
+  const rawScaled = (abs / divisor).toFixed(1);
+  const trimmed = rawScaled.endsWith('.0') ? rawScaled.slice(0, -2) : rawScaled;
+  const localizedNum = trimmed.replace('.', currency.decimalSeparator);
+  const value = `${sign}${localizedNum}${suffix}`;
+
+  return currency.position === 'left'
+    ? `${currency.symbol}\u00A0${value}`
+    : `${value}\u00A0${currency.symbol}`;
+};
+
+/**
  * Legacy export for direct file usage (try not to use this, use useCurrency Hook instead).
  * This still defaults to Rp.
  */

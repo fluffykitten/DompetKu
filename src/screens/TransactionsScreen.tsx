@@ -598,12 +598,12 @@ export default function TransactionsScreen() {
       </View>
 
       {/* Quick Filter Chips & Removable Pills */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipsRow}
-        style={styles.chipsScroll}
-      >
+      <View style={styles.chipsContainer}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
         {([
           { key: 'all' as const, label: t('transactions.filterAll'), activeColor: colors.primary },
           { key: 'expense' as const, label: t('common.expense'), activeColor: colors.expense },
@@ -693,7 +693,8 @@ export default function TransactionsScreen() {
             </Text>
           </TouchableOpacity>
         )}
-      </ScrollView>
+        </ScrollView>
+      </View>
 
       {/* Grouped SectionList */}
       <SectionList
@@ -853,13 +854,14 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderRadius: 12,
   },
-  chipsScroll: {
-    flexGrow: 0,
+  chipsContainer: {
+    height: 44,
+    justifyContent: 'center',
     marginBottom: 4,
   },
   chipsRow: {
     paddingHorizontal: 16,
-    paddingBottom: 6,
+    paddingVertical: 4,
     gap: 8,
     alignItems: 'center',
   },
