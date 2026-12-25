@@ -121,7 +121,7 @@ const ChartCard = React.memo(function ChartCard({
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface }]}>
+    <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <Text style={[styles.title, Typography.h4, { color: colors.text }]}>
         {title}
       </Text>
@@ -146,11 +146,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     marginBottom: 20,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
+    borderWidth: 1,
   },
   title: {
     marginBottom: 16,

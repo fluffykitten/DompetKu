@@ -13,28 +13,29 @@ interface DompetKuChatWidgetProps {
   isHidden?: boolean;
   isCompact?: boolean;
   isDarkMode?: boolean;
+  accentColor?: `#${string}`;
   labels: ChatWidgetLabels;
 }
 
 const PALETTE = {
   light: {
     surface: '#FFFFFF' as const,
-    bubbleBg: '#F3F4F6' as const,
-    inputBg: '#F8F9FE' as const,
-    border: '#E5E7EB' as const,
+    bubbleBg: '#F1F3F9' as const,
+    inputBg: '#F6F7FB' as const,
+    border: '#E6E8F0' as const,
     text: '#1A1A2E' as const,
-    textSecondary: '#6B7280' as const,
-    textLight: '#9CA3AF' as const,
+    textSecondary: '#64748B' as const,
+    textLight: '#94A3B8' as const,
     primary: '#6C63FF' as const,
   },
   dark: {
-    surface: '#1A1A2E' as const,
-    bubbleBg: '#252540' as const,
-    inputBg: '#0F0F1A' as const,
-    border: '#2D2D4A' as const,
-    text: '#F8F9FE' as const,
-    textSecondary: '#9CA3AF' as const,
-    textLight: '#6B7280' as const,
+    surface: '#141824' as const,
+    bubbleBg: '#1E2436' as const,
+    inputBg: '#0B0D14' as const,
+    border: '#232A3E' as const,
+    text: '#F3F5FA' as const,
+    textSecondary: '#94A3B8' as const,
+    textLight: '#64748B' as const,
     primary: '#8B85FF' as const,
   },
 };
@@ -44,9 +45,11 @@ export function DompetKuChatWidget({
   isHidden = false,
   isCompact = false,
   isDarkMode = false,
+  accentColor,
   labels,
 }: DompetKuChatWidgetProps) {
-  const c = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const base = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const c = { ...base, primary: accentColor || base.primary };
 
   if (isCompact) {
     return (

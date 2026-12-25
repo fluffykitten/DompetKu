@@ -4,13 +4,15 @@ import { FlexWidget, TextWidget } from 'react-native-android-widget';
 interface DompetKuQuickChatWidgetProps {
   label: string;
   isDarkMode?: boolean;
+  accentColor?: `#${string}`;
 }
 
 export function DompetKuQuickChatWidget({
   label,
   isDarkMode = false,
+  accentColor,
 }: DompetKuQuickChatWidgetProps) {
-  const bg = isDarkMode ? '#8B85FF' : '#6C63FF';
+  const bg = accentColor || (isDarkMode ? '#8B85FF' : '#6C63FF');
 
   return (
     <FlexWidget

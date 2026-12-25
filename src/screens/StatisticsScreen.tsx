@@ -276,7 +276,7 @@ export default function StatisticsScreen() {
 
         {/* Month Summary */}
         <View style={styles.summaryRow}>
-          <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
+          <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[Typography.caption, { color: colors.textSecondary }]}>
               {t('common.income')}
             </Text>
@@ -288,7 +288,7 @@ export default function StatisticsScreen() {
               {formatCurrency(currentMonthSummary.income)}
             </Text>
           </View>
-          <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
+          <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[Typography.caption, { color: colors.textSecondary }]}>
               {t('common.expense')}
             </Text>
@@ -300,7 +300,7 @@ export default function StatisticsScreen() {
               {formatCurrency(currentMonthSummary.expense)}
             </Text>
           </View>
-          <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
+          <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[Typography.caption, { color: colors.textSecondary }]}>
               Net
             </Text>
@@ -352,7 +352,7 @@ export default function StatisticsScreen() {
         <Text style={[styles.sectionTitle, Typography.h4, { color: colors.text }]}>{t('statistics.accountBalance')}</Text>
         <View style={styles.balancesContainer}>
           {accountBalances.map((acc) => (
-            <View key={acc.account_id} style={[styles.balanceCard, { backgroundColor: colors.surface }]}>
+            <View key={acc.account_id} style={[styles.balanceCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <View style={[styles.accIconWrapper, { backgroundColor: acc.account_color + '20' }]}>
                 <MaterialCommunityIcons name={acc.account_icon as any} size={24} color={acc.account_color} />
               </View>
@@ -411,11 +411,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 12,
     padding: 12,
-    elevation: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
+    borderWidth: 1,
   },
   summaryValue: {
     fontSize: 13,
@@ -444,11 +440,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 16,
     marginBottom: 16,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
+    borderWidth: 1,
   },
   accIconWrapper: {
     width: 40,

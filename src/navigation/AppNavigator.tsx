@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import {
   NavigationContainer,
   LinkingOptions,
@@ -82,28 +82,44 @@ function TabNavigator() {
             iconName = focused ? 'bullseye' : 'bullseye-arrow';
           }
 
-          return <MaterialCommunityIcons name={iconName} size={size} color={color} />;
+          return (
+            <View
+              style={
+                focused
+                  ? {
+                      backgroundColor: colors.primary + '1A',
+                      borderRadius: 14,
+                      paddingHorizontal: 14,
+                      paddingVertical: 4,
+                    }
+                  : { paddingHorizontal: 14, paddingVertical: 4 }
+              }
+            >
+              <MaterialCommunityIcons name={iconName} size={22} color={color} />
+            </View>
+          );
         },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textSecondary,
         tabBarStyle: {
           backgroundColor: colors.tabBar,
+          borderTopWidth: 1,
           borderTopColor: colors.tabBarBorder,
-          elevation: 8,
-          shadowColor: colors.shadow,
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.1,
-          shadowRadius: 4,
-          paddingTop: 5,
+          elevation: 0,
+          shadowOpacity: 0,
+          paddingTop: 6,
           paddingBottom: Math.max(insets.bottom, 6),
-          height: 60 + Math.max(insets.bottom, 0),
+          height: 64 + Math.max(insets.bottom, 0),
         },
         tabBarLabelStyle: {
           fontSize: 11,
-          fontWeight: '500',
+          fontWeight: '600',
+          marginTop: 2,
         },
         headerStyle: {
           backgroundColor: colors.surface,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.borderLight,
           shadowColor: 'transparent',
           elevation: 0,
         },

@@ -313,7 +313,7 @@ export default function DashboardScreen() {
         {/* Action Buttons */}
         <View style={styles.actionRow}>
           <TouchableOpacity
-            style={[styles.mainActionBtn, { backgroundColor: colors.incomeLight }]}
+            style={[styles.mainActionBtn, { backgroundColor: colors.incomeLight, borderColor: colors.income + '35', borderWidth: 1 }]}
             onPress={() => navigateAddTransaction('income')}
           >
             <View style={[styles.actionIconWrapper, { backgroundColor: colors.income }]}>
@@ -322,7 +322,8 @@ export default function DashboardScreen() {
             <Text numberOfLines={1} style={[styles.actionText, { color: colors.income }]}>{t('common.income')}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={[styles.mainActionBtn, { backgroundColor: colors.expenseLight }]}
+          <TouchableOpacity
+            style={[styles.mainActionBtn, { backgroundColor: colors.expenseLight, borderColor: colors.expense + '35', borderWidth: 1 }]}
             onPress={() => navigateAddTransaction('expense')}
           >
             <View style={[styles.actionIconWrapper, { backgroundColor: colors.expense }]}>
@@ -425,9 +426,20 @@ export default function DashboardScreen() {
         <View style={styles.accountsSection}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.accountsList}>
             {accounts.map(acc => (
-              <View key={acc.id} style={[styles.accountBadge, { backgroundColor: acc.color + '15' }]}>
-                <Text style={[styles.accountBadgeName, { color: colors.text }]}>{acc.name}</Text>
-                <Text numberOfLines={1} style={[styles.accountBadgeBalance, { color: acc.color, fontWeight: 'bold' }]}>
+              <View
+                key={acc.id}
+                style={[
+                  styles.accountBadge,
+                  { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                  <View style={{ width: 22, height: 22, borderRadius: 7, backgroundColor: acc.color + '20', alignItems: 'center', justifyContent: 'center', marginRight: 6 }}>
+                    <MaterialCommunityIcons name={(acc.icon as any) || 'wallet'} size={13} color={acc.color} />
+                  </View>
+                  <Text style={[styles.accountBadgeName, { color: colors.textSecondary }]} numberOfLines={1}>{acc.name}</Text>
+                </View>
+                <Text numberOfLines={1} style={[styles.accountBadgeBalance, { color: colors.text, fontWeight: '700', fontVariant: ['tabular-nums'] }]}>
                   {hideBalance ? MASKED_BALANCE : formatCurrency(acc.balance)}
                 </Text>
               </View>
@@ -646,20 +658,21 @@ const styles = StyleSheet.create({
   },
   accountsList: {
     paddingHorizontal: 20,
-    gap: 12,
+    gap: 10,
   },
   accountBadge: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    marginRight: 10,
+    minWidth: 126,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
   },
   accountBadgeName: {
     fontSize: 12,
-    marginBottom: 2,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   accountBadgeBalance: {
-    fontSize: 15,
+    fontSize: 14.5,
   },
   section: {
     paddingHorizontal: 20,
@@ -669,17 +682,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   sectionTitle: {},
   listContainer: {
     borderRadius: 16,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.22)',
   },
   divider: {
     height: 1,

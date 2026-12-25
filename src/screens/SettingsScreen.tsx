@@ -9,6 +9,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { useTheme } from '../theme/ThemeContext';
+import { ACCENT_KEYS, ACCENT_PRESETS, AccentKey } from '../theme/colors';
 import { Typography } from '../theme/typography';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { resetAllData } from '../database/migrations';
@@ -22,7 +23,7 @@ import { SECURITY_STORAGE_KEY } from '../components/SecurityWrapper';
 import { UpdateModal } from '../components/UpdateModal';
 import { PdfExportModal } from '../components/PdfExportModal';
 import { checkForUpdate, UpdateInfo } from '../services/appUpdateService';
-import { refreshChatWidget, refreshMainWidget } from '../widgets/WidgetTaskHandler';
+import { refreshAllWidgets } from '../widgets/WidgetTaskHandler';
 import { LANGUAGE_KEY } from '../i18n';
 import Constants from 'expo-constants';
 
@@ -59,7 +60,7 @@ const PRESET_CURRENCIES = [
 ];
 
 export default function SettingsScreen() {
-  const { colors, mode, toggleTheme } = useTheme();
+  const { colors, mode, accent, toggleTheme, setAccent } = useTheme();
   const navigation = useNavigation<NavigationProp>();
   const { t, i18n } = useTranslation();
   const { currency, setCurrency } = useCurrency();
@@ -204,8 +205,7 @@ export default function SettingsScreen() {
       await i18n.changeLanguage(code);
       setLanguage(code);
       setShowLanguageModal(false);
-      refreshMainWidget();
-      refreshChatWidget();
+      refreshAllWidgets();
     } catch (e: any) {
       Alert.alert(t('common.error'), e?.message || t('common.error'));
     }
@@ -445,8 +445,7 @@ export default function SettingsScreen() {
                 onValueChange={() => {
                   toggleTheme();
                   setTimeout(() => {
-                    refreshMainWidget();
-                    refreshChatWidget();
+                    refreshAllWidgets();
                   }, 100);
                 }}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
@@ -454,6 +453,53 @@ export default function SettingsScreen() {
               />
             ),
           })}
+
+          <View
+            style={[
+              styles.accentCard,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View style={{ marginBottom: 10 }}>
+              <Text style={[Typography.body, { color: colors.text, fontWeight: '600' }]}>
+                {t('settings.accentColor')}
+              </Text>
+              <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+                {t('settings.accentColorDesc')}
+              </Text>
+            </View>
+            <View style={styles.accentRow}>
+              {ACCENT_KEYS.map((key: AccentKey) => {
+                const swatch = ACCENT_PRESETS[key][isDarkMode ? 'dark' : 'light'].primary;
+                const isSelected = accent === key;
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    style={[
+                      styles.accentSwatch,
+                      {
+                        backgroundColor: swatch,
+                        borderColor: isSelected ? colors.text : 'transparent',
+                      },
+                    ]}
+                    onPress={() => {
+                      setAccent(key);
+                      setTimeout(() => refreshAllWidgets(), 100);
+                    }}
+                    activeOpacity={0.8}
+                    accessibilityLabel={key}
+                  >
+                    {isSelected && (
+                      <MaterialCommunityIcons name="check" size={18} color="#FFFFFF" />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
 
           {renderSettingItem({
             icon: "translate",
@@ -886,6 +932,27 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  accentCard: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    marginTop: 2,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  accentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  accentSwatch: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scrollContent: {
     padding: 16,

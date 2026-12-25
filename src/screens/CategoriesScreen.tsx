@@ -8,6 +8,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { Typography } from '../theme/typography';
 import { useCategories } from '../hooks/useCategories';
+import { CATEGORY_ICON_GROUPS } from '../constants/categoryIcons';
 import { Category, TransactionType } from '../types';
 import { useTranslation } from 'react-i18next';
 
@@ -15,13 +16,6 @@ const INITIAL_COLORS = [
   '#F44336', '#E91E63', '#9C27B0', '#673AB7', '#3F51B5',
   '#2196F3', '#03A9F4', '#00BCD4', '#009688', '#4CAF50',
   '#8BC34A', '#CDDC39', '#FFEB3B', '#FFC107', '#FF9800', '#FF5722',
-];
-
-const COMMON_ICONS = [
-  'food-fork-drink', 'bus', 'shopping', 'gamepad-variant', 'pill',
-  'school', 'file-document', 'wallet-giftcard', 'bitcoin', 'piggy-bank',
-  'account-cash', 'cash-multiple', 'car', 'airplane', 'home',
-  'water', 'lightning-bolt', 'wifi', 't-shirt-crew', 'monitor',
 ];
 
 export default function CategoriesScreen() {
@@ -38,7 +32,19 @@ export default function CategoriesScreen() {
   const [catName, setCatName] = useState('');
   const [catIcon, setCatIcon] = useState('help-circle');
   const [catColor, setCatColor] = useState(INITIAL_COLORS[0]);
+  const [iconQuery, setIconQuery] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const filteredIconGroups = useMemo(() => {
+    const q = iconQuery.trim().toLowerCase();
+    if (!q) return CATEGORY_ICON_GROUPS;
+    return CATEGORY_ICON_GROUPS.map((group) => ({
+      ...group,
+      icons: group.icons.filter(
+        (icon) => icon.name.toLowerCase().includes(q) || icon.tags.toLowerCase().includes(q)
+      ),
+    })).filter((group) => group.icons.length > 0);
+  }, [iconQuery]);
 
   const grouped = useMemo(() => {
     const parents: Category[] = [];
@@ -64,6 +70,7 @@ export default function CategoriesScreen() {
     setCatName('');
     setCatIcon(parent ? parent.icon : 'help-circle');
     setCatColor(parent ? parent.color : INITIAL_COLORS[0]);
+    setIconQuery('');
     setModalVisible(true);
   };
 
@@ -81,6 +88,7 @@ export default function CategoriesScreen() {
     setCatName(category.name);
     setCatIcon(category.icon);
     setCatColor(category.color);
+    setIconQuery('');
     setModalVisible(true);
   };
 
@@ -193,7 +201,7 @@ export default function CategoriesScreen() {
 
       <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         {grouped.map(({ parent, children }) => (
-          <View key={parent.id} style={[styles.parentCard, { backgroundColor: colors.surface }]}>
+          <View key={parent.id} style={[styles.parentCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <TouchableOpacity
               style={styles.parentRow}
               onPress={() => handleOpenEdit(parent)}
@@ -336,27 +344,58 @@ export default function CategoriesScreen() {
               </View>
 
               <Text style={[styles.label, { color: colors.textSecondary }]}>{t('categories.icon')}</Text>
-              <View style={styles.iconsGrid}>
-                {COMMON_ICONS.map((icon) => (
-                  <TouchableOpacity
-                    key={icon}
-                    style={[
-                      styles.iconChoice,
-                      {
-                        backgroundColor: catIcon === icon ? catColor + '25' : colors.inputBackground,
-                        borderColor: catIcon === icon ? catColor : 'transparent',
-                      },
-                    ]}
-                    onPress={() => setCatIcon(icon)}
-                  >
-                    <MaterialCommunityIcons
-                      name={icon as any}
-                      size={24}
-                      color={catIcon === icon ? catColor : colors.textSecondary}
-                    />
+              <View style={[styles.iconSearchWrap, { backgroundColor: colors.inputBackground, borderColor: colors.border }]}>
+                <MaterialCommunityIcons name="magnify" size={18} color={colors.textLight} style={{ marginRight: 8 }} />
+                <TextInput
+                  style={[styles.iconSearchInput, { color: colors.text }]}
+                  value={iconQuery}
+                  onChangeText={setIconQuery}
+                  placeholder={t('categories.searchIcons')}
+                  placeholderTextColor={colors.textLight}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                {iconQuery.length > 0 && (
+                  <TouchableOpacity onPress={() => setIconQuery('')}>
+                    <MaterialCommunityIcons name="close-circle" size={18} color={colors.textLight} />
                   </TouchableOpacity>
-                ))}
+                )}
               </View>
+
+              {filteredIconGroups.length === 0 ? (
+                <Text style={[Typography.caption, { color: colors.textLight, paddingVertical: 12, textAlign: 'center' }]}>
+                  {t('categories.noIconsFound')}
+                </Text>
+              ) : (
+                filteredIconGroups.map((group) => (
+                  <View key={group.labelKey} style={styles.iconGroupBlock}>
+                    <Text style={[styles.iconGroupTitle, { color: colors.textLight }]}>
+                      {t(group.labelKey)}
+                    </Text>
+                    <View style={styles.iconsGrid}>
+                      {group.icons.map((item) => (
+                        <TouchableOpacity
+                          key={item.name}
+                          style={[
+                            styles.iconChoice,
+                            {
+                              backgroundColor: catIcon === item.name ? catColor + '25' : colors.inputBackground,
+                              borderColor: catIcon === item.name ? catColor : 'transparent',
+                            },
+                          ]}
+                          onPress={() => setCatIcon(item.name)}
+                        >
+                          <MaterialCommunityIcons
+                            name={item.name as any}
+                            size={24}
+                            color={catIcon === item.name ? catColor : colors.textSecondary}
+                          />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                ))
+              )}
 
               <TouchableOpacity
                 style={[styles.saveBtn, { backgroundColor: colors.primary }, isSubmitting && { opacity: 0.6 }]}
@@ -400,11 +439,7 @@ const styles = StyleSheet.create({
   parentCard: {
     borderRadius: 14,
     overflow: 'hidden',
-    elevation: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
+    borderWidth: 1,
   },
   parentRow: {
     flexDirection: 'row',
@@ -537,6 +572,30 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: '#FFFFFF',
     elevation: 4,
+  },
+  iconSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    height: 42,
+    marginBottom: 10,
+  },
+  iconSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  iconGroupBlock: {
+    marginBottom: 12,
+  },
+  iconGroupTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 8,
   },
   iconsGrid: {
     flexDirection: 'row',

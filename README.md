@@ -31,6 +31,11 @@ DompetKu (My Wallet) helps you manage your income, track your daily expenses, an
 
 ## 📜 Changelog
 
+### v2.6.0
+- **UI Overhaul**: Custom **Accent Color Picker** in Settings (Purple, Emerald, Ocean Blue, Rose, Amber) synced live across the app & all 3 Android home screen widgets; **Crisp Slate Dark** palette (`#0B0D14` / `#141824` / `#232A3E`); flat `1px` hairline-bordered cards replacing heavy elevation shadows across Dashboard, Budget, Statistics, ChartCard, and Categories; pill active indicator in Bottom Navbar; glass-pill `BalanceCard` with decorative circles; bordered Account Strip cards with icons; and `HH:mm` bubble timestamps + pill input bar in Chat.
+- **UX Upgrades (`TransactionsScreen`)**: Quick Filter Chips (`All | Expense | Income`) + removable active Account/Category pills + `Clear` pill; Swipe Right to **Duplicate** (opens `AddTransaction` pre-filled with Today's date) and Swipe Left to **Delete** with a 5-second floating **Undo Snackbar** (deferred DB delete).
+- **Categories**: Expanded Category Icon Picker to **67 curated icons** across 6 themes with real-time bilingual (EN/ID) keyword search.
+
 ### v2.5.0
 - **Feature**: **Subcategories & Hybrid Budgets** (DB schema v5 `parent_id`, Backup v3) — 1-level subcategories under any category, expandable parent budget cards with explicit cap + allocated/unallocated splits or auto-sum rollups, hierarchical `CategoryPicker`, parent-level rollups in Statistics & PDF charts, and `Parent › Subcategory` labels in ledgers.
 - **Feature**: **Budget-Aware Chat & Help Guide** — supports `parent/sub`, `#tag`, and smart subcategory auto-matching, budget queries (`budget?`, `sisa tagihan?`), inline 80%/100% budget warnings on logged expenses, plus a `?` header button opening a read-only Chat Commands reference sheet.

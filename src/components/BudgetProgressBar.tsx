@@ -105,14 +105,14 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   barContainer: {
-    height: 8,
-    borderRadius: 4,
+    height: 9,
+    borderRadius: 5,
     overflow: 'hidden',
     marginBottom: 8,
   },
   barFill: {
     height: '100%',
-    borderRadius: 4,
+    borderRadius: 5,
   },
   detailsRow: {
     flexDirection: 'row',

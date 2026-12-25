@@ -52,6 +52,8 @@ const BalanceCard = React.memo(function BalanceCard({
         },
       ]}
     >
+      <View style={styles.decorCircleLarge} />
+      <View style={styles.decorCircleSmall} />
       <View style={styles.topSection}>
         <View style={{ flex: 1, paddingRight: 12 }}>
           <View style={styles.labelRow}>
@@ -93,26 +95,26 @@ const BalanceCard = React.memo(function BalanceCard({
       <View style={styles.divider} />
 
       <View style={styles.bottomSection}>
-        <View style={styles.statItem}>
+        <View style={styles.statPill}>
           <View style={styles.statHeader}>
             <View style={[styles.bullet, { backgroundColor: '#00E5A8' }]} />
-            <Text numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.8)', flex: 1 }]}>
+            <Text numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.85)', flex: 1 }]}>
               {t('common.income')}
             </Text>
           </View>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
+          <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
             {hidden ? MASKED_BALANCE : formatCurrency(monthlyIncome)}
           </Text>
         </View>
 
-        <View style={styles.statItem}>
+        <View style={styles.statPill}>
           <View style={styles.statHeader}>
             <View style={[styles.bullet, { backgroundColor: '#FF8585' }]} />
-            <Text numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.8)', flex: 1 }]}>
+            <Text numberOfLines={1} style={[styles.statLabel, { color: 'rgba(255,255,255,0.85)', flex: 1 }]}>
               {t('common.expense')}
             </Text>
           </View>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
+          <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.statAmount, Typography.h4, { color: '#ffffff' }]}>
             {hidden ? MASKED_BALANCE : formatCurrency(monthlyExpense)}
           </Text>
         </View>
@@ -125,14 +127,33 @@ export default BalanceCard;
 
 const styles = StyleSheet.create({
   container: {
-    borderRadius: 20,
+    borderRadius: 22,
     padding: 20,
     alignSelf: 'center',
-    elevation: 8,
+    overflow: 'hidden',
+    elevation: 3,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.18,
     shadowRadius: 8,
     marginBottom: 20,
+  },
+  decorCircleLarge: {
+    position: 'absolute',
+    right: -36,
+    top: -42,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  decorCircleSmall: {
+    position: 'absolute',
+    left: -24,
+    bottom: -36,
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: 'rgba(255,255,255,0.07)',
   },
   topSection: {
     flexDirection: 'row',
@@ -166,15 +187,20 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    marginBottom: 20,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    marginBottom: 14,
   },
   bottomSection: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 10,
   },
-  statItem: {
+  statPill: {
     flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
   statHeader: {
     flexDirection: 'row',

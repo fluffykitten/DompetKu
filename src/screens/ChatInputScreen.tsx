@@ -470,6 +470,22 @@ export default function ChatInputScreen() {
               {item.text}
             </Text>
 
+            <Text
+              style={[
+                styles.timestamp,
+                {
+                  color: isUser ? 'rgba(255,255,255,0.72)' : colors.textLight,
+                  textAlign: isUser ? 'right' : 'left',
+                },
+              ]}
+            >
+              {(() => {
+                const d = new Date(item.created_at);
+                if (Number.isNaN(d.getTime())) return '';
+                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+              })()}
+            </Text>
+
             {!isUser && txIds.length > 0 && (
               <View style={[styles.actionRow, { borderTopColor: colors.borderLight }]}>
                 {isUndone ? (
@@ -718,8 +734,14 @@ const styles = StyleSheet.create({
   bubble: {
     maxWidth: '84%',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
+    paddingTop: 10,
+    paddingBottom: 7,
+    borderRadius: 18,
+  },
+  timestamp: {
+    fontSize: 10,
+    marginTop: 4,
+    fontVariant: ['tabular-nums'],
   },
   actionRow: {
     flexDirection: 'row',
@@ -763,11 +785,13 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    borderRadius: 20,
+    borderRadius: 24,
     paddingHorizontal: 16,
     paddingVertical: 10,
     fontSize: 15,
     maxHeight: 110,
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.2)',
   },
   sendBtn: {
     width: 44,

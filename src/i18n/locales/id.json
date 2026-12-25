@@ -79,7 +79,12 @@
     "notePlaceholder": "Tambahkan catatan...",
     "saveAsQuickAction": "Simpan sebagai Aksi Cepat",
     "saveAsQuickActionDesc": "Tambahkan pintasan di Beranda",
-    "saveFailed": "Gagal menyimpan transaksi"
+    "saveFailed": "Gagal menyimpan transaksi",
+    "filterAll": "Semua",
+    "clearFilters": "Reset",
+    "duplicate": "Duplikat",
+    "deletedSnackbar": "Transaksi dihapus",
+    "undo": "BATAL"
   },
   "budget": {
     "title": "Anggaran Bulanan",
@@ -122,6 +127,8 @@
     "preferences": "Preferensi",
     "darkMode": "Mode Gelap",
     "darkModeDesc": "Gunakan tema gelap untuk aplikasi",
+    "accentColor": "Warna Aksen",
+    "accentColorDesc": "Berlaku di seluruh aplikasi & widget layar utama",
     "language": "Bahasa",
     "mainCurrency": "Mata Uang Utama",
     "security": "Keamanan",
@@ -256,7 +263,15 @@
     "icon": "Ikon",
     "subcategory": "Subkategori",
     "addSubcategory": "Tambah Subkategori",
-    "subcategoriesCount": "{{count}} subkategori"
+    "subcategoriesCount": "{{count}} subkategori",
+    "searchIcons": "Cari ikon (cth: kopi, listrik, hewan)...",
+    "noIconsFound": "Ikon tidak ditemukan",
+    "iconGroupFood": "Makanan & Minuman",
+    "iconGroupTransport": "Transportasi & Travel",
+    "iconGroupBills": "Tagihan, Rumah & Tech",
+    "iconGroupShopping": "Belanja & Gaya Hidup",
+    "iconGroupHealth": "Kesehatan, Fitness & Keluarga",
+    "iconGroupFinance": "Keuangan, Kerja & Hiburan"
   },
   "widget": {
     "settingsTitle": "Pengaturan Widget",

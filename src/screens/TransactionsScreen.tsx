@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View, Text, StyleSheet, SectionList, TouchableOpacity,
-  TextInput, Alert, RefreshControl, InteractionManager, Platform
+  TextInput, Alert, RefreshControl, InteractionManager, ScrollView
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { Swipeable } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { useTheme } from '../theme/ThemeContext';
@@ -13,8 +14,10 @@ import { fetchAll } from '../database/db';
 import { getDbRevision } from '../database/dbRevision';
 import { Transaction, TransactionType } from '../types';
 import { transactionRepo } from '../database/repositories/transactionRepo';
-import { formatDate } from '../utils/dateUtils';
-import { hapticLight } from '../utils/haptics';
+import { accountRepo } from '../database/repositories/accountRepo';
+import { categoryRepo } from '../database/repositories/categoryRepo';
+import { formatDate, toLocalISOString } from '../utils/dateUtils';
+import { hapticLight, hapticMedium } from '../utils/haptics';
 
 import TransactionItem from '../components/TransactionItem';
 import TransactionOptionsModal from '../components/TransactionOptionsModal';
@@ -27,6 +30,101 @@ interface TransactionSection {
   dailyNet: number;
   data: Transaction[];
 }
+
+interface SwipeableRowProps {
+  transaction: Transaction;
+  onPress: (tx: Transaction) => void;
+  onDuplicate: (tx: Transaction) => void;
+  onDelete: (tx: Transaction) => void;
+  openSwipeRef: React.MutableRefObject<Swipeable | null>;
+  primaryColor: string;
+  dangerColor: string;
+  duplicateLabel: string;
+  deleteLabel: string;
+}
+
+const SwipeableTransactionRow = React.memo(function SwipeableTransactionRow({
+  transaction,
+  onPress,
+  onDuplicate,
+  onDelete,
+  openSwipeRef,
+  primaryColor,
+  dangerColor,
+  duplicateLabel,
+  deleteLabel,
+}: SwipeableRowProps) {
+  const rowRef = useRef<Swipeable | null>(null);
+
+  const renderLeftActions = () => (
+    <TouchableOpacity
+      style={[styles.swipeAction, styles.swipeLeft, { backgroundColor: primaryColor }]}
+      onPress={() => {
+        rowRef.current?.close();
+        onDuplicate(transaction);
+      }}
+      activeOpacity={0.85}
+    >
+      <MaterialCommunityIcons name="content-copy" size={20} color="#FFFFFF" />
+      <Text style={styles.swipeActionText}>{duplicateLabel}</Text>
+    </TouchableOpacity>
+  );
+
+  const renderRightActions = () => (
+    <TouchableOpacity
+      style={[styles.swipeAction, styles.swipeRight, { backgroundColor: dangerColor }]}
+      onPress={() => {
+        rowRef.current?.close();
+        onDelete(transaction);
+      }}
+      activeOpacity={0.85}
+    >
+      <MaterialCommunityIcons name="trash-can-outline" size={20} color="#FFFFFF" />
+      <Text style={styles.swipeActionText}>{deleteLabel}</Text>
+    </TouchableOpacity>
+  );
+
+  return (
+    <View style={styles.itemWrapper}>
+      <Swipeable
+        ref={rowRef}
+        friction={2}
+        leftThreshold={60}
+        rightThreshold={60}
+        overshootLeft={false}
+        overshootRight={false}
+        renderLeftActions={renderLeftActions}
+        renderRightActions={renderRightActions}
+        onSwipeableWillOpen={() => {
+          if (openSwipeRef.current && openSwipeRef.current !== rowRef.current) {
+            openSwipeRef.current.close();
+          }
+          openSwipeRef.current = rowRef.current;
+        }}
+        onSwipeableOpen={(direction) => {
+          if (direction === 'left') {
+            rowRef.current?.close();
+            onDuplicate(transaction);
+          } else if (direction === 'right') {
+            rowRef.current?.close();
+            onDelete(transaction);
+          }
+        }}
+        onSwipeableClose={() => {
+          if (openSwipeRef.current === rowRef.current) {
+            openSwipeRef.current = null;
+          }
+        }}
+      >
+        <TransactionItem
+          transaction={transaction}
+          onPress={onPress}
+          showDate={false}
+        />
+      </Swipeable>
+    </View>
+  );
+});
 
 export default function TransactionsScreen() {
   const { colors } = useTheme();
@@ -49,9 +147,62 @@ export default function TransactionsScreen() {
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [isFilterVisible, setIsFilterVisible] = useState(false);
 
+  // Active filter pill labels
+  const [activeAccountName, setActiveAccountName] = useState<string | null>(null);
+  const [activeCategoryName, setActiveCategoryName] = useState<string | null>(null);
+
+  // Deferred delete + Undo snackbar state
+  const [pendingDeleteTx, setPendingDeleteTx] = useState<Transaction | null>(null);
+  const pendingDeleteRef = useRef<Transaction | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openSwipeRef = useRef<Swipeable | null>(null);
+
   const requestIdRef = useRef(0);
   const isFirstFocusRef = useRef(true);
   const lastRevRef = useRef(-1);
+
+  // Resolve active account/category names for removable filter pills
+  useEffect(() => {
+    let cancelled = false;
+    if (filterAccount === 'all') {
+      setActiveAccountName(null);
+    } else {
+      accountRepo
+        .getById(filterAccount)
+        .then((acc) => {
+          if (!cancelled) setActiveAccountName(acc?.name || null);
+        })
+        .catch(() => {
+          if (!cancelled) setActiveAccountName(null);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [filterAccount]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (filterCategory === 'all') {
+      setActiveCategoryName(null);
+    } else {
+      categoryRepo
+        .getById(filterCategory)
+        .then((cat) => {
+          if (!cancelled) {
+            setActiveCategoryName(
+              cat ? (cat.parent_name ? `${cat.parent_name} › ${cat.name}` : cat.name) : null
+            );
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setActiveCategoryName(null);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [filterCategory]);
 
   // Debounce search input
   useEffect(() => {
@@ -151,27 +302,75 @@ export default function TransactionsScreen() {
     }
   }, [filterType, filterAccount, filterCategory, debouncedQuery, currentMonth, currentYear]);
 
+  const commitPendingDelete = useCallback(
+    async (explicitTx?: Transaction | null) => {
+      const target = explicitTx ?? pendingDeleteRef.current;
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+      pendingDeleteRef.current = null;
+      setPendingDeleteTx(null);
+
+      if (!target) return;
+      try {
+        await transactionRepo.delete(target.id);
+        setTransactions((prev) => prev.filter((item) => item.id !== target.id));
+        lastRevRef.current = getDbRevision();
+      } catch (e: any) {
+        Alert.alert(t('common.error'), e?.message || t('common.error'));
+        loadTransactions(true);
+      }
+    },
+    [t, loadTransactions]
+  );
+
+  // Flush any pending undo delete on unmount
+  useEffect(() => {
+    return () => {
+      const target = pendingDeleteRef.current;
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+      if (target) {
+        pendingDeleteRef.current = null;
+        transactionRepo.delete(target.id).catch(() => {});
+      }
+    };
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       if (isFirstFocusRef.current) {
         isFirstFocusRef.current = false;
         loadTransactions();
-        return;
+      } else if (getDbRevision() !== lastRevRef.current) {
+        const task = InteractionManager.runAfterInteractions(() => {
+          loadTransactions(true);
+        });
+        return () => {
+          task.cancel();
+          if (pendingDeleteRef.current) {
+            commitPendingDelete(pendingDeleteRef.current);
+          }
+        };
       }
-      if (getDbRevision() === lastRevRef.current) {
-        return;
-      }
-      const task = InteractionManager.runAfterInteractions(() => {
-        loadTransactions(true);
-      });
-      return () => task.cancel();
-    }, [loadTransactions])
+
+      return () => {
+        if (pendingDeleteRef.current) {
+          commitPendingDelete(pendingDeleteRef.current);
+        }
+      };
+    }, [loadTransactions, commitPendingDelete])
   );
 
-  // Group transactions by YYYY-MM-DD with daily net subtotal
+  // Group transactions by YYYY-MM-DD with daily net subtotal (excluding pending undo delete)
   const sections = useMemo<TransactionSection[]>(() => {
+    const hiddenId = pendingDeleteTx?.id;
     const map = new Map<string, Transaction[]>();
     for (const tx of transactions) {
+      if (hiddenId !== undefined && tx.id === hiddenId) continue;
       const dateKey = (tx.date || '').slice(0, 10);
       const list = map.get(dateKey);
       if (list) {
@@ -194,7 +393,7 @@ export default function TransactionsScreen() {
       });
     }
     return result;
-  }, [transactions, i18n.language]);
+  }, [transactions, pendingDeleteTx?.id, i18n.language]);
 
   const handleTransactionPress = useCallback((transaction: Transaction) => {
     setSelectedTx(transaction);
@@ -203,6 +402,60 @@ export default function TransactionsScreen() {
   const handleEditTx = useCallback((transaction: Transaction) => {
     (navigation as any).navigate('AddTransaction', { transaction });
   }, [navigation]);
+
+  const handleDuplicateTx = useCallback(
+    (transaction: Transaction) => {
+      hapticLight();
+      (navigation as any).navigate('AddTransaction', {
+        transaction: {
+          type: transaction.type,
+          amount: transaction.amount,
+          category_id: transaction.category_id,
+          account_id: transaction.account_id,
+          note: transaction.note,
+          date: toLocalISOString(new Date()),
+        },
+      });
+    },
+    [navigation]
+  );
+
+  const handleSwipeDelete = useCallback(
+    (transaction: Transaction) => {
+      if (pendingDeleteRef.current && pendingDeleteRef.current.id !== transaction.id) {
+        commitPendingDelete(pendingDeleteRef.current);
+      }
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+      }
+      hapticMedium();
+      pendingDeleteRef.current = transaction;
+      setPendingDeleteTx(transaction);
+      undoTimerRef.current = setTimeout(() => {
+        commitPendingDelete(transaction);
+      }, 5000);
+    },
+    [commitPendingDelete]
+  );
+
+  const handleUndoDelete = useCallback(() => {
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    hapticLight();
+    pendingDeleteRef.current = null;
+    setPendingDeleteTx(null);
+  }, []);
+
+  const handleClearAllFilters = useCallback(() => {
+    hapticLight();
+    setFilterType('all');
+    setFilterAccount('all');
+    setFilterCategory('all');
+    setSearchQuery('');
+    setDebouncedQuery('');
+  }, []);
 
   const handleAddPress = useCallback(() => {
     hapticLight();
@@ -235,15 +488,26 @@ export default function TransactionsScreen() {
 
   const renderItem = useCallback(
     ({ item }: { item: Transaction }) => (
-      <View style={styles.itemWrapper}>
-        <TransactionItem
-          transaction={item}
-          onPress={handleTransactionPress}
-          showDate={false}
-        />
-      </View>
+      <SwipeableTransactionRow
+        transaction={item}
+        onPress={handleTransactionPress}
+        onDuplicate={handleDuplicateTx}
+        onDelete={handleSwipeDelete}
+        openSwipeRef={openSwipeRef}
+        primaryColor={colors.primary}
+        dangerColor={colors.danger}
+        duplicateLabel={t('transactions.duplicate')}
+        deleteLabel={t('common.delete')}
+      />
     ),
-    [handleTransactionPress]
+    [
+      handleTransactionPress,
+      handleDuplicateTx,
+      handleSwipeDelete,
+      colors.primary,
+      colors.danger,
+      t,
+    ]
   );
 
   const renderSectionHeader = useCallback(
@@ -333,6 +597,104 @@ export default function TransactionsScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Quick Filter Chips & Removable Pills */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipsRow}
+        style={styles.chipsScroll}
+      >
+        {([
+          { key: 'all' as const, label: t('transactions.filterAll'), activeColor: colors.primary },
+          { key: 'expense' as const, label: t('common.expense'), activeColor: colors.expense },
+          { key: 'income' as const, label: t('common.income'), activeColor: colors.income },
+        ]).map((chip) => {
+          const isActive = filterType === chip.key;
+          return (
+            <TouchableOpacity
+              key={chip.key}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: isActive ? chip.activeColor : colors.surface,
+                  borderColor: isActive ? chip.activeColor : colors.border,
+                },
+              ]}
+              onPress={() => {
+                hapticLight();
+                setFilterType(chip.key);
+              }}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  styles.filterChipText,
+                  {
+                    color: isActive ? '#FFFFFF' : colors.textSecondary,
+                    fontWeight: isActive ? '700' : '500',
+                  },
+                ]}
+              >
+                {chip.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+
+        {filterAccount !== 'all' && activeAccountName && (
+          <TouchableOpacity
+            style={[
+              styles.activePill,
+              { backgroundColor: colors.primary + '18', borderColor: colors.primary + '45' },
+            ]}
+            onPress={() => {
+              hapticLight();
+              setFilterAccount('all');
+            }}
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.activePillText, { color: colors.primary }]} numberOfLines={1}>
+              {activeAccountName}
+            </Text>
+            <MaterialCommunityIcons name="close" size={14} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+
+        {filterCategory !== 'all' && activeCategoryName && (
+          <TouchableOpacity
+            style={[
+              styles.activePill,
+              { backgroundColor: colors.primary + '18', borderColor: colors.primary + '45' },
+            ]}
+            onPress={() => {
+              hapticLight();
+              setFilterCategory('all');
+            }}
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.activePillText, { color: colors.primary }]} numberOfLines={1}>
+              {activeCategoryName}
+            </Text>
+            <MaterialCommunityIcons name="close" size={14} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+
+        {(filterType !== 'all' ||
+          filterAccount !== 'all' ||
+          filterCategory !== 'all' ||
+          searchQuery.trim().length > 0) && (
+          <TouchableOpacity
+            style={[styles.clearChip, { borderColor: colors.border }]}
+            onPress={handleClearAllFilters}
+            activeOpacity={0.75}
+          >
+            <Text style={[styles.filterChipText, { color: colors.textSecondary }]}>
+              {t('transactions.clearFilters')}
+            </Text>
+          </TouchableOpacity>
+        )}
+      </ScrollView>
+
       {/* Grouped SectionList */}
       <SectionList
         sections={sections}
@@ -344,7 +706,7 @@ export default function TransactionsScreen() {
         maxToRenderPerBatch={10}
         windowSize={7}
         updateCellsBatchingPeriod={50}
-        removeClippedSubviews={Platform.OS === 'android'}
+        removeClippedSubviews={false}
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={loadTransactions} />
         }
@@ -352,6 +714,23 @@ export default function TransactionsScreen() {
         renderSectionHeader={renderSectionHeader}
         ListEmptyComponent={emptyComponent}
       />
+
+      {/* Floating 5s Undo Snackbar */}
+      {pendingDeleteTx && (
+        <View style={[styles.snackbar, { backgroundColor: '#1F2937' }]}>
+          <Text style={styles.snackbarText} numberOfLines={1}>
+            {t('transactions.deletedSnackbar')}
+          </Text>
+          <TouchableOpacity
+            onPress={handleUndoDelete}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={[styles.snackbarUndo, { color: colors.primaryLight }]}>
+              {t('transactions.undo')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Quick Add FAB */}
       <TouchableOpacity
@@ -473,6 +852,94 @@ const styles = StyleSheet.create({
   itemWrapper: {
     marginBottom: 8,
     borderRadius: 12,
+  },
+  chipsScroll: {
+    flexGrow: 0,
+    marginBottom: 4,
+  },
+  chipsRow: {
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+    gap: 8,
+    alignItems: 'center',
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 12.5,
+  },
+  activePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    maxWidth: 160,
+  },
+  activePillText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  clearChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+  },
+  swipeAction: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 84,
+    borderRadius: 12,
+    gap: 3,
+  },
+  swipeLeft: {
+    marginRight: 8,
+  },
+  swipeRight: {
+    marginLeft: 8,
+  },
+  swipeActionText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  snackbar: {
+    position: 'absolute',
+    left: 16,
+    right: 88,
+    bottom: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+  },
+  snackbarText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '500',
+    flex: 1,
+    marginRight: 12,
+  },
+  snackbarUndo: {
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   fab: {
     position: 'absolute',

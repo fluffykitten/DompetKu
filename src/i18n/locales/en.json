@@ -79,7 +79,12 @@
     "notePlaceholder": "Add a note...",
     "saveAsQuickAction": "Save as Quick Action",
     "saveAsQuickActionDesc": "Add a shortcut button on Dashboard",
-    "saveFailed": "Failed to save transaction"
+    "saveFailed": "Failed to save transaction",
+    "filterAll": "All",
+    "clearFilters": "Clear",
+    "duplicate": "Duplicate",
+    "deletedSnackbar": "Transaction deleted",
+    "undo": "UNDO"
   },
   "budget": {
     "title": "Monthly Budgets",
@@ -122,6 +127,8 @@
     "preferences": "Preferences",
     "darkMode": "Dark Mode",
     "darkModeDesc": "Use dark theme for the application",
+    "accentColor": "Accent Color",
+    "accentColorDesc": "Applies across the app & home screen widgets",
     "language": "Language",
     "mainCurrency": "Main Currency",
     "security": "Security",
@@ -256,7 +263,15 @@
     "icon": "Icon",
     "subcategory": "Subcategory",
     "addSubcategory": "Add Subcategory",
-    "subcategoriesCount": "{{count}} subcategory(ies)"
+    "subcategoriesCount": "{{count}} subcategory(ies)",
+    "searchIcons": "Search icons (e.g. coffee, listrik, pet)...",
+    "noIconsFound": "No matching icons found",
+    "iconGroupFood": "Food & Drink",
+    "iconGroupTransport": "Transport & Travel",
+    "iconGroupBills": "Bills, Home & Tech",
+    "iconGroupShopping": "Shopping & Lifestyle",
+    "iconGroupHealth": "Health, Fitness & Family",
+    "iconGroupFinance": "Finance, Work & Fun"
   },
   "widget": {
     "settingsTitle": "Widget Settings",

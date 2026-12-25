@@ -186,7 +186,7 @@ export default function BudgetScreen() {
         refreshControl={<RefreshControl refreshing={budgetsLoading} onRefresh={refreshBudgets} />}
       >
         {/* Total Overview */}
-        <View style={[styles.overviewCard, { backgroundColor: colors.surface }]}>
+        <View style={[styles.overviewCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[Typography.h4, { color: colors.text, marginBottom: 16 }]}>
             {t('budget.title')}
           </Text>
@@ -227,7 +227,7 @@ export default function BudgetScreen() {
               return (
                 <View
                   key={budget.id}
-                  style={[styles.budgetCard, { backgroundColor: colors.surface }]}
+                  style={[styles.budgetCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 >
                   <TouchableOpacity
                     style={styles.budgetCardHeader}
@@ -500,11 +500,7 @@ const styles = StyleSheet.create({
     padding: 20,
     borderRadius: 16,
     marginBottom: 24,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
+    borderWidth: 1,
   },
   listSection: {},
   listHeader: {
@@ -518,11 +514,7 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
     borderRadius: 16,
     marginBottom: 16,
-    elevation: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
+    borderWidth: 1,
   },
   budgetCardHeader: {
     flexDirection: 'row',

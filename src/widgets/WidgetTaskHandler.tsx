@@ -16,11 +16,13 @@ import { initDb } from '../database/migrations';
 import { formatCurrencyWithSetting } from '../utils/formatCurrency';
 import { CurrencySetting, defaultCurrency } from '../context/CurrencyContext';
 import type { WidgetThemeMode } from '../store/useWidgetStore';
+import { ACCENT_PRESETS, AccentKey } from '../theme/colors';
 
 // Storage keys (consistent with app)
 const CURRENCY_STORAGE_KEY = '@dompetku_currency_setting';
 const LANGUAGE_KEY = '@dompetku_language';
 const THEME_KEY = '@dompetku_theme_mode';
+const ACCENT_KEY = '@dompetku_accent_color';
 const HIDE_BALANCE_KEY = '@dompetku_hide_balance';
 const WIDGET_PREFS_KEY = 'dompetku-widget-preferences';
 
@@ -93,19 +95,30 @@ async function loadThemeMode(): Promise<'system' | 'light' | 'dark'> {
   return 'system';
 }
 
+async function loadAccentKey(): Promise<AccentKey> {
+  try {
+    const saved = await AsyncStorage.getItem(ACCENT_KEY);
+    if (saved && saved in ACCENT_PRESETS) return saved as AccentKey;
+  } catch (e) {}
+  return 'purple';
+}
+
 export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentation> {
   try {
     await initDb();
 
-    const [recentTx, accounts, currencySetting, lang, themeMode, hideVal, prefsStr] = await Promise.all([
+    const [recentTx, accounts, currencySetting, lang, themeMode, accentKey, hideVal, prefsStr] = await Promise.all([
       transactionRepo.getRecent(3),
       accountRepo.getAll(),
       loadCurrencySetting(),
       loadLanguage(),
       loadThemeMode(),
+      loadAccentKey(),
       AsyncStorage.getItem(HIDE_BALANCE_KEY),
       AsyncStorage.getItem(WIDGET_PREFS_KEY),
     ]);
+    const accentLight = ACCENT_PRESETS[accentKey].light.primary;
+    const accentDark = ACCENT_PRESETS[accentKey].dark.primary;
 
     let total = 0;
     accounts.forEach((acc: any) => {
@@ -145,6 +158,7 @@ export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentat
             showRecentTransactions={prefs.showRecentTransactions}
             showTotalBalance={prefs.showTotalBalance}
             isDarkMode={false}
+            accentColor={accentLight}
             labels={labels}
           />
         ),
@@ -157,6 +171,7 @@ export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentat
             showRecentTransactions={prefs.showRecentTransactions}
             showTotalBalance={prefs.showTotalBalance}
             isDarkMode={true}
+            accentColor={accentDark}
             labels={labels}
           />
         ),
@@ -172,6 +187,7 @@ export async function buildMainWidgetRepresentation(): Promise<WidgetRepresentat
         showRecentTransactions={prefs.showRecentTransactions}
         showTotalBalance={prefs.showTotalBalance}
         isDarkMode={themeMode === 'dark'}
+        accentColor={themeMode === 'dark' ? accentDark : accentLight}
         labels={labels}
       />
     );
@@ -194,12 +210,15 @@ export async function buildChatWidgetRepresentation(
   try {
     await initDb();
 
-    const [replies, lang, hideVal, prefsStr] = await Promise.all([
+    const [replies, lang, accentKey, hideVal, prefsStr] = await Promise.all([
       chatMessageRepo.getRecentBotReplies(2),
       loadLanguage(),
+      loadAccentKey(),
       AsyncStorage.getItem(HIDE_BALANCE_KEY),
       AsyncStorage.getItem(WIDGET_PREFS_KEY),
     ]);
+    const accentLight = ACCENT_PRESETS[accentKey].light.primary;
+    const accentDark = ACCENT_PRESETS[accentKey].dark.primary;
 
     const isHidden = hideVal === 'true';
     const isCompact = typeof widgetHeight === 'number' && widgetHeight > 0 && widgetHeight < 105;
@@ -225,6 +244,7 @@ export async function buildChatWidgetRepresentation(
             isHidden={isHidden}
             isCompact={isCompact}
             isDarkMode={false}
+            accentColor={accentLight}
             labels={labels}
           />
         ),
@@ -234,6 +254,7 @@ export async function buildChatWidgetRepresentation(
             isHidden={isHidden}
             isCompact={isCompact}
             isDarkMode={true}
+            accentColor={accentDark}
             labels={labels}
           />
         ),
@@ -246,6 +267,7 @@ export async function buildChatWidgetRepresentation(
         isHidden={isHidden}
         isCompact={isCompact}
         isDarkMode={chatTheme === 'dark'}
+        accentColor={chatTheme === 'dark' ? accentDark : accentLight}
         labels={labels}
       />
     );
@@ -276,12 +298,38 @@ export function refreshChatWidget(): void {
   }).catch(() => {});
 }
 
+export function refreshQuickChatWidget(): void {
+  if (Platform.OS !== 'android') return;
+  requestWidgetUpdate({
+    widgetName: 'DompetKuQuickChatWidget',
+    renderWidget: () => buildQuickChatWidgetRepresentation(),
+  }).catch(() => {});
+}
+
+export function refreshAllWidgets(): void {
+  refreshMainWidget();
+  refreshChatWidget();
+  refreshQuickChatWidget();
+}
+
 export async function buildQuickChatWidgetRepresentation(): Promise<WidgetRepresentation> {
-  const lang = await loadLanguage();
+  const [lang, accentKey] = await Promise.all([loadLanguage(), loadAccentKey()]);
   const label = lang === 'en' ? 'Quick Chat' : 'Chat Cepat';
   return {
-    light: <DompetKuQuickChatWidget label={label} isDarkMode={false} />,
-    dark: <DompetKuQuickChatWidget label={label} isDarkMode={true} />,
+    light: (
+      <DompetKuQuickChatWidget
+        label={label}
+        isDarkMode={false}
+        accentColor={ACCENT_PRESETS[accentKey].light.primary}
+      />
+    ),
+    dark: (
+      <DompetKuQuickChatWidget
+        label={label}
+        isDarkMode={true}
+        accentColor={ACCENT_PRESETS[accentKey].dark.primary}
+      />
+    ),
   };
 }
 

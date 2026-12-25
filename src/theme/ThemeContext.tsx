@@ -3,32 +3,45 @@
 // ============================================================
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
-import { Colors, ColorScheme } from './colors';
-import { ThemeMode } from '../types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ACCENT_PRESETS, AccentKey, ColorScheme, getThemeColors } from './colors';
+import { ThemeMode } from '../types';
 
 interface ThemeContextType {
   mode: ThemeMode;
+  accent: AccentKey;
   colors: ColorScheme;
   toggleTheme: () => void;
   setTheme: (mode: ThemeMode) => void;
+  setAccent: (accent: AccentKey) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-const THEME_STORAGE_KEY = '@dompetku_theme_mode';
+export const THEME_STORAGE_KEY = '@dompetku_theme_mode';
+export const ACCENT_STORAGE_KEY = '@dompetku_accent_color';
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<ThemeMode>('light');
+  const [accent, setAccentState] = useState<AccentKey>('purple');
 
-  // Load saved theme on mount
   useEffect(() => {
-    AsyncStorage.getItem(THEME_STORAGE_KEY).then(saved => {
-      if (saved === 'dark' || saved === 'light') setMode(saved);
-    }).catch(() => {});
+    Promise.all([
+      AsyncStorage.getItem(THEME_STORAGE_KEY),
+      AsyncStorage.getItem(ACCENT_STORAGE_KEY),
+    ])
+      .then(([savedMode, savedAccent]) => {
+        if (savedMode === 'dark' || savedMode === 'light') {
+          setMode(savedMode);
+        }
+        if (savedAccent && savedAccent in ACCENT_PRESETS) {
+          setAccentState(savedAccent as AccentKey);
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const colors = mode === 'light' ? Colors.light : Colors.dark;
+  const colors = useMemo(() => getThemeColors(mode, accent), [mode, accent]);
 
   const toggleTheme = useCallback(() => {
     setMode((prev) => {
@@ -43,9 +56,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     AsyncStorage.setItem(THEME_STORAGE_KEY, newMode).catch(() => {});
   }, []);
 
+  const setAccent = useCallback((newAccent: AccentKey) => {
+    setAccentState(newAccent);
+    AsyncStorage.setItem(ACCENT_STORAGE_KEY, newAccent).catch(() => {});
+  }, []);
+
   const value = useMemo(
-    () => ({ mode, colors, toggleTheme, setTheme }),
-    [mode, colors, toggleTheme, setTheme]
+    () => ({ mode, accent, colors, toggleTheme, setTheme, setAccent }),
+    [mode, accent, colors, toggleTheme, setTheme, setAccent]
   );
 
   return (
