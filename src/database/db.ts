@@ -8,6 +8,9 @@ export const getDb = async (): Promise<SQLite.SQLiteDatabase> => {
     dbPromise = (async () => {
       const db = await SQLite.openDatabaseAsync('dompetku.db');
       await db.execAsync('PRAGMA foreign_keys = ON;');
+      await db.execAsync('PRAGMA journal_mode = WAL;');
+      await db.execAsync('PRAGMA synchronous = NORMAL;');
+      await db.execAsync('PRAGMA temp_store = MEMORY;');
       return db;
     })().catch((err) => {
       dbPromise = null;

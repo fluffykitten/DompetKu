@@ -18,7 +18,7 @@ export interface CreatePendingTransactionInput {
 
 export const pendingTransactionRepo = {
   getPending: async (): Promise<PendingTransaction[]> => {
-    return await fetchAll<PendingTransaction>(`
+    const rows = await fetchAll<PendingTransaction>(`
       SELECT pt.*,
              a.name as account_name, a.color as account_color,
              c.name as category_name, c.icon as category_icon, c.color as category_color
@@ -28,6 +28,36 @@ export const pendingTransactionRepo = {
       WHERE pt.status = 'pending'
       ORDER BY pt.date DESC, pt.id DESC
     `);
+
+    if (rows.length === 0) return rows;
+
+    // Duplicate Guard: flag any pending notification matching an existing tx (same amount + account within ±10 min)
+    const timestamps = rows.map((r) => new Date(r.date).getTime()).filter(Number.isFinite);
+    if (timestamps.length === 0) return rows;
+
+    const minTs = Math.min(...timestamps) - 600_000;
+    const minDay = new Date(minTs - 86_400_000).toISOString().slice(0, 10);
+    const recentTxs = await fetchAll<{ amount: number; account_id: number; date: string }>(
+      `SELECT amount, account_id, date FROM transactions WHERE date >= ?`,
+      [minDay]
+    );
+
+    return rows.map((item) => {
+      if (!item.suggested_account_id) {
+        return { ...item, is_possible_duplicate: false };
+      }
+      const itemTs = new Date(item.date).getTime();
+      if (!Number.isFinite(itemTs)) {
+        return { ...item, is_possible_duplicate: false };
+      }
+      const dup = recentTxs.some((tx) => {
+        if (tx.account_id !== item.suggested_account_id) return false;
+        if (Math.abs(tx.amount - item.amount) >= 0.01) return false;
+        const txTs = new Date(tx.date).getTime();
+        return Number.isFinite(txTs) && Math.abs(txTs - itemTs) <= 600_000;
+      });
+      return { ...item, is_possible_duplicate: dup };
+    });
   },
 
   getPendingCount: async (): Promise<number> => {
@@ -84,6 +114,15 @@ export const pendingTransactionRepo = {
       `UPDATE pending_transactions SET status = 'dismissed' WHERE status = 'pending'`
     );
     return result.changes;
+  },
+
+  approveByNotifHash: async (notifHash: string): Promise<number | null> => {
+    const row = await fetchOne<PendingTransaction>(
+      `SELECT * FROM pending_transactions WHERE notif_hash = ? AND status = 'pending' LIMIT 1`,
+      [notifHash]
+    );
+    if (!row) return null;
+    return await pendingTransactionRepo.approveTransaction(row);
   },
 
   approveTransaction: async (

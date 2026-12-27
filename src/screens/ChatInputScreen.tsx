@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
 
@@ -24,6 +24,7 @@ import { useCurrency } from '../context/CurrencyContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/AppNavigator';
 import { Account, Category, ChatMessage } from '../types';
 import { fetchAll, withTransaction } from '../database/db';
+import { getDbRevision } from '../database/dbRevision';
 import { chatMessageRepo } from '../database/repositories/chatMessageRepo';
 import { transactionRepo } from '../database/repositories/transactionRepo';
 import { budgetRepo } from '../database/repositories/budgetRepo';
@@ -71,6 +72,110 @@ const parseTxIds = (json: string | null): number[] => {
   }
 };
 
+interface ChatBubbleProps {
+  item: ChatMessage;
+  isBusy: boolean;
+  colors: any;
+  undoneLabel: string;
+  editLabel: string;
+  undoLabel: string;
+  onEdit: (msg: ChatMessage) => void;
+  onUndo: (msg: ChatMessage) => void;
+}
+
+const ChatMessageBubble = React.memo(function ChatMessageBubble({
+  item,
+  isBusy,
+  colors,
+  undoneLabel,
+  editLabel,
+  undoLabel,
+  onEdit,
+  onUndo,
+}: ChatBubbleProps) {
+  const isUser = item.sender === 'user';
+  const txIds = parseTxIds(item.tx_ids_json);
+  const isUndone = item.is_undone === 1;
+  const d = new Date(item.created_at);
+  const timeLabel = Number.isNaN(d.getTime())
+    ? ''
+    : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+  return (
+    <View style={[styles.msgRow, isUser ? styles.msgRowUser : styles.msgRowBot]}>
+      <View
+        style={[
+          styles.bubble,
+          isUser
+            ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 }
+            : { backgroundColor: colors.surface, borderColor: colors.borderLight, borderWidth: 1, borderBottomLeftRadius: 4 },
+          isUndone && { opacity: 0.6 },
+        ]}
+      >
+        <Text
+          style={[
+            Typography.bodySmall,
+            {
+              color: isUser ? '#fff' : colors.text,
+              lineHeight: 20,
+              textDecorationLine: isUndone ? 'line-through' : 'none',
+            },
+          ]}
+        >
+          {item.text}
+        </Text>
+
+        <Text
+          style={[
+            styles.timestamp,
+            {
+              color: isUser ? 'rgba(255,255,255,0.72)' : colors.textLight,
+              textAlign: isUser ? 'right' : 'left',
+            },
+          ]}
+        >
+          {timeLabel}
+        </Text>
+
+        {!isUser && txIds.length > 0 && (
+          <View style={[styles.actionRow, { borderTopColor: colors.borderLight }]}>
+            {isUndone ? (
+              <Text style={[styles.actionText, { color: colors.textLight }]}>
+                {undoneLabel}
+              </Text>
+            ) : (
+              <>
+                {txIds.length === 1 && (
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => onEdit(item)}
+                    disabled={isBusy}
+                  >
+                    <MaterialCommunityIcons name="pencil-outline" size={14} color={colors.primary} />
+                    <Text style={[styles.actionText, { color: colors.primary }]}>
+                      {editLabel}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={styles.actionBtn}
+                  onPress={() => onUndo(item)}
+                  disabled={isBusy}
+                >
+                  <MaterialCommunityIcons name="undo" size={14} color={colors.expense} />
+                  <Text style={[styles.actionText, { color: colors.expense }]}>
+                    {undoLabel}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+});
+
 export default function ChatInputScreen() {
   const { colors } = useTheme();
   const { t } = useTranslation();
@@ -83,17 +188,31 @@ export default function ChatInputScreen() {
   const [isSending, setIsSending] = useState(false);
   const [busyMsgIds, setBusyMsgIds] = useState<Record<number, boolean>>({});
   const [helpVisible, setHelpVisible] = useState(false);
+  const [cachedAccounts, setCachedAccounts] = useState<Account[]>([]);
+  const [cachedCategories, setCachedCategories] = useState<Category[]>([]);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const inputRef = useRef<TextInput>(null);
+  const lastMetaRevRef = useRef(-1);
 
-  useEffect(() => {
-    if (!route.params?.autoFocus) return;
-    const timer = setTimeout(() => {
-      inputRef.current?.focus();
-      (navigation as any).setParams({ autoFocus: undefined });
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [route.params?.autoFocus, navigation]);
+  const loadMetadata = useCallback(async (force = false) => {
+    const rev = getDbRevision();
+    if (!force && rev === lastMetaRevRef.current) return;
+    try {
+      const [accs, cats] = await Promise.all([
+        fetchAll<Account>('SELECT * FROM accounts ORDER BY is_default DESC, name ASC'),
+        fetchAll<Category>(
+          `SELECT c.*, p.name as parent_name
+           FROM categories c
+           LEFT JOIN categories p ON c.parent_id = p.id`
+        ),
+      ]);
+      lastMetaRevRef.current = getDbRevision();
+      setCachedAccounts(accs);
+      setCachedCategories(cats);
+    } catch (e) {
+      console.warn('Chat metadata load error:', e);
+    }
+  }, []);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -104,9 +223,21 @@ export default function ChatInputScreen() {
     }
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadMetadata();
+      loadMessages();
+    }, [loadMetadata, loadMessages])
+  );
+
   useEffect(() => {
-    loadMessages();
-  }, [loadMessages]);
+    if (!route.params?.autoFocus) return;
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+      (navigation as any).setParams({ autoFocus: undefined });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [route.params?.autoFocus, navigation]);
 
   const handleClearChat = useCallback(() => {
     Alert.alert(t('chat.clearConfirmTitle'), t('chat.clearConfirmDesc'), [
@@ -174,12 +305,185 @@ export default function ChatInputScreen() {
            LEFT JOIN categories p ON c.parent_id = p.id`
         ),
       ]);
+      lastMetaRevRef.current = getDbRevision();
+      setCachedAccounts(accounts);
+      setCachedCategories(categories);
 
       const intent = parseChatIntent(raw, accounts, categories);
       let botText = '';
       let txIds: number[] = [];
 
-      if (intent.kind === 'query_balance') {
+      const findRecentBotTxMessage = (singleOnly = false): ChatMessage | null => {
+        const nowMs = Date.now();
+        for (let i = messages.length - 1; i >= 0; i -= 1) {
+          const m = messages[i];
+          if (m.sender !== 'bot' || m.is_undone === 1) continue;
+          const ids = parseTxIds(m.tx_ids_json);
+          if (ids.length === 0) continue;
+          if (singleOnly && ids.length !== 1) return null;
+          const createdMs = new Date(m.created_at).getTime();
+          if (Number.isFinite(createdMs) && nowMs - createdMs <= 600_000) {
+            return m;
+          }
+          return null;
+        }
+        return null;
+      };
+
+      if (intent.kind === 'followup_undo') {
+        const targetMsg = findRecentBotTxMessage(false);
+        if (!targetMsg) {
+          botText = t('chat.followupNoRecent');
+        } else {
+          const ids = parseTxIds(targetMsg.tx_ids_json);
+          await withTransaction(async () => {
+            for (const id of ids) {
+              await transactionRepo.delete(id);
+            }
+            await chatMessageRepo.markUndone(targetMsg.id);
+          });
+          setMessages((prev) =>
+            prev.map((m) => (m.id === targetMsg.id ? { ...m, is_undone: 1 } : m))
+          );
+          hapticSuccess();
+          botText = t('chat.followupUndone');
+        }
+      } else if (intent.kind === 'followup_edit') {
+        const targetMsg = findRecentBotTxMessage(true);
+        if (!targetMsg) {
+          botText = t('chat.followupNoRecent');
+        } else {
+          const txId = parseTxIds(targetMsg.tx_ids_json)[0];
+          const existing = await transactionRepo.getById(txId);
+          if (!existing) {
+            botText = t('chat.followupNoRecent');
+          } else {
+            const updates: Partial<{ amount: number; account_id: number; category_id: number; note: string }> = {};
+            if (intent.amount !== undefined) updates.amount = intent.amount;
+            if (intent.account) updates.account_id = intent.account.id;
+            if (intent.note !== undefined) updates.note = intent.note;
+
+            let resolvedCatId: number | undefined;
+            if (intent.categoryId !== undefined || intent.categoryQuery) {
+              const typedCats = categories.filter((c) => c.type === existing.type);
+              const q = (intent.categoryQuery || '').trim();
+              let matchedCat: Category | undefined;
+              if (intent.categoryId !== undefined) {
+                matchedCat = typedCats.find((c) => c.id === intent.categoryId);
+              }
+              if (!matchedCat && q) {
+                const qLower = q.replace(/^#/, '').toLowerCase();
+                if (qLower.includes('/')) {
+                  const [pPart, sPart] = qLower.split('/');
+                  matchedCat = typedCats.find(
+                    (c) =>
+                      c.name.toLowerCase() === sPart &&
+                      (c.parent_name || '').toLowerCase() === pPart
+                  );
+                } else {
+                  const ordered = [...typedCats].sort(
+                    (a, b) => (b.parent_id != null ? 1 : 0) - (a.parent_id != null ? 1 : 0)
+                  );
+                  matchedCat = ordered.find((c) => c.name.toLowerCase() === qLower);
+                }
+              }
+              if (!matchedCat) {
+                botText = t('chat.followupCategoryMismatch', {
+                  type: existing.type === 'income' ? t('common.income') : t('common.expense'),
+                });
+                const botMsg = await chatMessageRepo.add('bot', botText, []);
+                setMessages((prev) => [...prev, botMsg]);
+                scrollToEnd();
+                return;
+              }
+              resolvedCatId = matchedCat.id;
+              updates.category_id = matchedCat.id;
+            }
+
+            await transactionRepo.update(txId, updates);
+            const updated = await transactionRepo.getById(txId);
+            const noteLower = (updated?.note || '').trim().toLowerCase();
+            const oldCatLower = (existing.category_name || '').trim().toLowerCase();
+            const isFallbackCatNote = noteLower.length > 0 && noteLower === oldCatLower;
+            if (updated && resolvedCatId !== undefined && updated.note && !isFallbackCatNote) {
+              await merchantRuleRepo.upsertRule(updated.note, resolvedCatId, updated.type);
+            }
+            hapticSuccess();
+            if (updated) {
+              const catObj = categories.find((c) => c.id === updated.category_id);
+              botText = t('chat.followupUpdated', {
+                type: updated.type === 'income' ? t('common.income') : t('common.expense'),
+                note: updated.note || '—',
+                amount: formatCurrency(updated.amount),
+                account: updated.account_name || '—',
+                category: formatCategoryLabel(catObj, categories),
+              });
+            } else {
+              botText = t('common.success');
+            }
+          }
+        }
+      } else if (intent.kind === 'query_compare_months') {
+        hapticLight();
+        const now = new Date();
+        const curM = now.getMonth() + 1;
+        const curY = now.getFullYear();
+        const prevM = curM === 1 ? 12 : curM - 1;
+        const prevY = curM === 1 ? curY - 1 : curY;
+        const [curInc, curExp, prevInc, prevExp] = await Promise.all([
+          transactionRepo.getTotalByMonth('income', curM, curY),
+          transactionRepo.getTotalByMonth('expense', curM, curY),
+          transactionRepo.getTotalByMonth('income', prevM, prevY),
+          transactionRepo.getTotalByMonth('expense', prevM, prevY),
+        ]);
+        const fmtPct = (cur: number, prev: number) => {
+          if (prev <= 0) return cur > 0 ? '+100%' : '0%';
+          const pct = Math.round(((cur - prev) / prev) * 100);
+          return `${pct >= 0 ? '+' : ''}${pct}%`;
+        };
+        botText = t('chat.compareMonthsReply', {
+          curExp: formatCurrency(curExp),
+          prevExp: formatCurrency(prevExp),
+          expDiff: fmtPct(curExp, prevExp),
+          curInc: formatCurrency(curInc),
+          prevInc: formatCurrency(prevInc),
+          incDiff: fmtPct(curInc, prevInc),
+        });
+      } else if (intent.kind === 'query_category_spending') {
+        hapticLight();
+        const now = new Date();
+        let startDate: string;
+        if (intent.period === 'week') {
+          const d = new Date(now);
+          d.setDate(d.getDate() - 6);
+          startDate = toLocalISOString(d).slice(0, 10);
+        } else {
+          startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+        }
+        const likePattern = `%${intent.query}%`;
+        const rows = await fetchAll<{ amount: number }>(
+          `SELECT t.amount
+           FROM transactions t
+           JOIN categories c ON t.category_id = c.id
+           LEFT JOIN categories p ON c.parent_id = p.id
+           WHERE t.type = 'expense'
+             AND substr(t.date, 1, 10) >= ?
+             AND (LOWER(c.name) LIKE LOWER(?) OR LOWER(COALESCE(p.name, '')) LIKE LOWER(?) OR LOWER(t.note) LIKE LOWER(?))`,
+          [startDate, likePattern, likePattern, likePattern]
+        );
+        const periodLabel = intent.period === 'week' ? '7d' : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        if (rows.length === 0) {
+          botText = t('chat.spendingQueryEmpty', { period: periodLabel, query: intent.query });
+        } else {
+          const total = rows.reduce((s, r) => s + r.amount, 0);
+          botText = t('chat.spendingQueryReply', {
+            period: periodLabel,
+            query: intent.query,
+            total: formatCurrency(total),
+            count: rows.length,
+          });
+        }
+      } else if (intent.kind === 'query_balance') {
         hapticLight();
         if (intent.account) {
           botText = t('chat.balanceAccountReply', {
@@ -264,7 +568,12 @@ export default function ChatInputScreen() {
         });
       } else if (intent.kind === 'transfer') {
         const beforeMax = (await fetchAll<{ id: number }>('SELECT MAX(id) as id FROM transactions'))[0]?.id || 0;
-        await transactionRepo.transfer(intent.fromAccount.id, intent.toAccount.id, intent.amount);
+        await transactionRepo.transfer(
+          intent.fromAccount.id,
+          intent.toAccount.id,
+          intent.amount,
+          toLocalISOString(intent.date)
+        );
         const createdRows = await fetchAll<{ id: number }>(
           'SELECT id FROM transactions WHERE id > ? ORDER BY id ASC',
           [beforeMax]
@@ -289,7 +598,13 @@ export default function ChatInputScreen() {
 
           await withTransaction(async () => {
             for (const item of intent.items) {
-              const targetAcc = item.account || defaultAccount;
+              const preferredAccId = !item.account
+                ? await merchantRuleRepo.getPreferredAccountForMerchant(item.note, item.type)
+                : null;
+              const targetAcc =
+                item.account ||
+                (preferredAccId ? accounts.find((a) => a.id === preferredAccId) : undefined) ||
+                defaultAccount;
               const learnedCatId = await merchantRuleRepo.getCategoryForMerchant(item.note, item.type);
               const catId =
                 item.matchedCategoryId ??
@@ -387,7 +702,7 @@ export default function ChatInputScreen() {
     }
   };
 
-  const handleUndo = async (msg: ChatMessage) => {
+  const handleUndo = useCallback(async (msg: ChatMessage) => {
     const ids = parseTxIds(msg.tx_ids_json);
     if (ids.length === 0 || msg.is_undone === 1 || busyMsgIds[msg.id]) return;
 
@@ -413,9 +728,9 @@ export default function ChatInputScreen() {
         return next;
       });
     }
-  };
+  }, [busyMsgIds, t]);
 
-  const handleEdit = async (msg: ChatMessage) => {
+  const handleEdit = useCallback(async (msg: ChatMessage) => {
     const ids = parseTxIds(msg.tx_ids_json);
     if (ids.length !== 1 || msg.is_undone === 1) return;
     try {
@@ -431,7 +746,7 @@ export default function ChatInputScreen() {
     } catch (e: any) {
       Alert.alert(t('common.error'), e?.message || t('common.error'));
     }
-  };
+  }, [navigation, t]);
 
   const suggestions = [
     t('chat.chipBalance'),
@@ -441,93 +756,102 @@ export default function ChatInputScreen() {
     t('chat.chipSampleTransfer'),
   ];
 
+  const undoneLabel = t('chat.undoneLabel');
+  const editLabel = t('common.edit');
+  const undoLabel = t('chat.undo');
+
+  const keyExtractor = useCallback((item: ChatMessage) => item.id.toString(), []);
+
   const renderMessage = useCallback(
-    ({ item }: { item: ChatMessage }) => {
-      const isUser = item.sender === 'user';
-      const txIds = parseTxIds(item.tx_ids_json);
-      const isUndone = item.is_undone === 1;
-      const isBusy = Boolean(busyMsgIds[item.id]);
-
-      return (
-        <View style={[styles.msgRow, isUser ? styles.msgRowUser : styles.msgRowBot]}>
-          <View
-            style={[
-              styles.bubble,
-              isUser
-                ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 }
-                : { backgroundColor: colors.surface, borderColor: colors.borderLight, borderWidth: 1, borderBottomLeftRadius: 4 },
-              isUndone && { opacity: 0.6 },
-            ]}
-          >
-            <Text
-              style={[
-                Typography.bodySmall,
-                {
-                  color: isUser ? '#fff' : colors.text,
-                  lineHeight: 20,
-                  textDecorationLine: isUndone ? 'line-through' : 'none',
-                },
-              ]}
-            >
-              {item.text}
-            </Text>
-
-            <Text
-              style={[
-                styles.timestamp,
-                {
-                  color: isUser ? 'rgba(255,255,255,0.72)' : colors.textLight,
-                  textAlign: isUser ? 'right' : 'left',
-                },
-              ]}
-            >
-              {(() => {
-                const d = new Date(item.created_at);
-                if (Number.isNaN(d.getTime())) return '';
-                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-              })()}
-            </Text>
-
-            {!isUser && txIds.length > 0 && (
-              <View style={[styles.actionRow, { borderTopColor: colors.borderLight }]}>
-                {isUndone ? (
-                  <Text style={[styles.actionText, { color: colors.textLight }]}>
-                    {t('chat.undoneLabel')}
-                  </Text>
-                ) : (
-                  <>
-                    {txIds.length === 1 && (
-                      <TouchableOpacity
-                        style={styles.actionBtn}
-                        onPress={() => handleEdit(item)}
-                        disabled={isBusy}
-                      >
-                        <MaterialCommunityIcons name="pencil-outline" size={14} color={colors.primary} />
-                        <Text style={[styles.actionText, { color: colors.primary }]}>
-                          {t('common.edit')}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.actionBtn}
-                      onPress={() => handleUndo(item)}
-                      disabled={isBusy}
-                    >
-                      <MaterialCommunityIcons name="undo" size={14} color={colors.expense} />
-                      <Text style={[styles.actionText, { color: colors.expense }]}>
-                        {t('chat.undo')}
-                      </Text>
-                    </TouchableOpacity>
-                  </>
-                )}
-              </View>
-            )}
-          </View>
-        </View>
-      );
-    },
-    [colors, busyMsgIds, t]
+    ({ item }: { item: ChatMessage }) => (
+      <ChatMessageBubble
+        item={item}
+        isBusy={Boolean(busyMsgIds[item.id])}
+        colors={colors}
+        undoneLabel={undoneLabel}
+        editLabel={editLabel}
+        undoLabel={undoLabel}
+        onEdit={handleEdit}
+        onUndo={handleUndo}
+      />
+    ),
+    [colors, busyMsgIds, undoneLabel, editLabel, undoLabel, handleEdit, handleUndo]
   );
+
+  const livePreview = useMemo(() => {
+    const trimmed = input.trim();
+    if (!trimmed) return null;
+    const intent = parseChatIntent(trimmed, cachedAccounts, cachedCategories);
+    if (intent.kind === 'unknown') return null;
+
+    if (intent.kind === 'transactions') {
+      if (intent.items.length === 1) {
+        const it = intent.items[0];
+        const todayKey = toLocalISOString(new Date()).slice(0, 10);
+        const dateKey = toLocalISOString(it.date).slice(0, 10);
+        const parts = [
+          it.type === 'income' ? `+${formatCurrency(it.amount)}` : `-${formatCurrency(it.amount)}`,
+          it.matchedCategoryLabel || `${it.suggestedCategoryName} (Auto)`,
+          it.account?.name || 'Auto',
+          it.note,
+        ];
+        if (dateKey !== todayKey) parts.push(dateKey);
+        return {
+          color: it.type === 'income' ? colors.income : colors.expense,
+          text: parts.join(' · '),
+        };
+      }
+      const total = intent.items.reduce((sum, it) => sum + it.amount, 0);
+      return {
+        color: colors.primary,
+        text: t('chat.previewItems', { count: intent.items.length, total: formatCurrency(total) }),
+      };
+    }
+
+    if (intent.kind === 'transfer') {
+      return {
+        color: colors.primary,
+        text: t('chat.previewTransfer', {
+          amount: formatCurrency(intent.amount),
+          from: intent.fromAccount.name,
+          to: intent.toAccount.name,
+        }),
+      };
+    }
+    if (intent.kind === 'followup_undo') {
+      return { color: colors.expense, text: t('chat.previewUndo') };
+    }
+    if (intent.kind === 'followup_edit') {
+      const changes: string[] = [];
+      if (intent.amount !== undefined) changes.push(formatCurrency(intent.amount));
+      if (intent.account) changes.push(intent.account.name);
+      if (intent.categoryLabel) changes.push(intent.categoryLabel);
+      if (intent.note) changes.push(`"${intent.note}"`);
+      return { color: colors.primary, text: t('chat.previewEdit', { detail: changes.join(' · ') }) };
+    }
+    if (intent.kind === 'query_compare_months') {
+      return { color: colors.primary, text: t('chat.previewCompare') };
+    }
+    if (intent.kind === 'query_category_spending') {
+      return {
+        color: colors.primary,
+        text: t('chat.previewSpending', { query: intent.query, period: intent.period }),
+      };
+    }
+    if (intent.kind === 'query_balance') {
+      return {
+        color: colors.primary,
+        text: t('chat.previewBalance', { target: intent.account ? ` (${intent.account.name})` : '' }),
+      };
+    }
+    if (intent.kind === 'query_budget') {
+      return {
+        color: colors.primary,
+        text: t('chat.previewBudget', { target: intent.categoryQuery ? ` (${intent.categoryQuery})` : '' }),
+      };
+    }
+    return { color: colors.primary, text: t('chat.previewMonthly') };
+  }, [input, cachedAccounts, cachedCategories, formatCurrency, colors.income, colors.expense, colors.primary, t]);
 
   return (
     <SafeAreaView edges={['left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
@@ -540,8 +864,11 @@ export default function ChatInputScreen() {
           ref={listRef}
           data={reversedMessages}
           inverted={reversedMessages.length > 0}
-          keyExtractor={(item) => item.id.toString()}
+          keyExtractor={keyExtractor}
           renderItem={renderMessage}
+          initialNumToRender={12}
+          maxToRenderPerBatch={8}
+          windowSize={7}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={
@@ -577,6 +904,24 @@ export default function ChatInputScreen() {
             ))}
           </ScrollView>
         </View>
+
+        {/* Live Parse Preview Bar */}
+        {livePreview && (
+          <View
+            style={[
+              styles.previewBar,
+              {
+                backgroundColor: colors.surface,
+                borderTopColor: colors.borderLight,
+              },
+            ]}
+          >
+            <View style={[styles.previewDot, { backgroundColor: livePreview.color }]} />
+            <Text style={[styles.previewText, { color: colors.textSecondary }]} numberOfLines={1}>
+              {livePreview.text}
+            </Text>
+          </View>
+        )}
 
         {/* Input Bar */}
         <View style={[styles.inputBar, { backgroundColor: colors.surface, borderTopColor: colors.borderLight }]}>
@@ -645,6 +990,7 @@ export default function ChatInputScreen() {
                 { icon: 'calendar-clock', title: t('chat.helpMultiDateTitle'), body: t('chat.helpMultiDateBody') },
                 { icon: 'magnify', title: t('chat.helpQueriesTitle'), body: t('chat.helpQueriesBody') },
                 { icon: 'calculator-variant', title: t('chat.helpAmountsTitle'), body: t('chat.helpAmountsBody') },
+                { icon: 'auto-fix', title: t('chat.helpSmartTitle'), body: t('chat.helpSmartBody') },
               ].map((sec) => (
                 <View
                   key={sec.title}
@@ -776,6 +1122,24 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  previewBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    gap: 8,
+  },
+  previewDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  previewText: {
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
   },
   inputBar: {
     flexDirection: 'row',

@@ -282,20 +282,32 @@ export async function buildChatWidgetRepresentation(
   }
 }
 
+const WIDGET_DEBOUNCE_MS = 400;
+let mainWidgetTimer: ReturnType<typeof setTimeout> | null = null;
+let chatWidgetTimer: ReturnType<typeof setTimeout> | null = null;
+
 export function refreshMainWidget(): void {
   if (Platform.OS !== 'android') return;
-  requestWidgetUpdate({
-    widgetName: 'DompetKuWidget',
-    renderWidget: () => buildMainWidgetRepresentation(),
-  }).catch(() => {});
+  if (mainWidgetTimer) clearTimeout(mainWidgetTimer);
+  mainWidgetTimer = setTimeout(() => {
+    mainWidgetTimer = null;
+    requestWidgetUpdate({
+      widgetName: 'DompetKuWidget',
+      renderWidget: () => buildMainWidgetRepresentation(),
+    }).catch(() => {});
+  }, WIDGET_DEBOUNCE_MS);
 }
 
 export function refreshChatWidget(): void {
   if (Platform.OS !== 'android') return;
-  requestWidgetUpdate({
-    widgetName: 'DompetKuChatWidget',
-    renderWidget: (info) => buildChatWidgetRepresentation(info.height),
-  }).catch(() => {});
+  if (chatWidgetTimer) clearTimeout(chatWidgetTimer);
+  chatWidgetTimer = setTimeout(() => {
+    chatWidgetTimer = null;
+    requestWidgetUpdate({
+      widgetName: 'DompetKuChatWidget',
+      renderWidget: (info) => buildChatWidgetRepresentation(info.height),
+    }).catch(() => {});
+  }, WIDGET_DEBOUNCE_MS);
 }
 
 export function refreshQuickChatWidget(): void {

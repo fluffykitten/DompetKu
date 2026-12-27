@@ -180,7 +180,7 @@ export default function PendingTransactionsScreen() {
 
   const handleApproveAll = () => {
     if (bulkBusy) return;
-    const approvableCount = items.filter(isItemApprovable).length;
+    const approvableCount = items.filter((i) => isItemApprovable(i) && !i.is_possible_duplicate).length;
     if (approvableCount === 0) {
       Alert.alert(t('common.error'), t('autoSync.missingMapping'));
       return;
@@ -198,7 +198,7 @@ export default function PendingTransactionsScreen() {
               const latest = await pendingTransactionRepo.getPending();
               let approved = 0;
               for (const item of latest) {
-                if (isItemApprovable(item)) {
+                if (isItemApprovable(item) && !item.is_possible_duplicate) {
                   const txId = await pendingTransactionRepo.approveTransaction(item);
                   if (txId) approved += 1;
                 }
@@ -327,6 +327,19 @@ export default function PendingTransactionsScreen() {
               {item.category_name || '—'}
             </Text>
           </View>
+          {item.is_possible_duplicate && (
+            <View style={[styles.chip, { backgroundColor: '#F59E0B20', borderWidth: 1, borderColor: '#F59E0B66' }]}>
+              <MaterialCommunityIcons
+                name="alert-circle-outline"
+                size={13}
+                color="#D97706"
+                style={{ marginRight: 4 }}
+              />
+              <Text style={[styles.chipText, { color: '#D97706' }]}>
+                {t('autoSync.possibleDuplicate')}
+              </Text>
+            </View>
+          )}
         </View>
 
         <View style={[styles.actionsRow, { borderTopColor: colors.borderLight }]}>

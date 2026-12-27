@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DompetKu — Interactive Walkthrough Deck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --bg-alt: #F1F5F9;
+      --surface: #FFFFFF;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #94A3B8;
+      --primary: #4F46E5;
+      --primary-soft: #EEF2FF;
+      --primary-border: #C7D2FE;
+      --income: #10B981;
+      --income-soft: #ECFDF5;
+      --expense: #EF4444;
+      --expense-soft: #FEF2F2;
+      --amber: #F59E0B;
+      --amber-soft: #FFFBEB;
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.07);
+      --shadow-phone: 0 24px 60px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ambient subtle background blobs */
+    .bg-decor {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .blob {
+      position: absolute;
+      border-radius: 999px;
+      filter: blur(80px);
+      opacity: 0.45;
+    }
+    .blob-1 { width: 520px; height: 520px; background: #E0E7FF; top: -180px; right: -120px; }
+    .blob-2 { width: 420px; height: 420px; background: #D1FAE5; bottom: -160px; left: -100px; }
+
+    /* Deck wrapper */
+    .deck {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      width: 100vw;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top bar */
+    .topbar {
+      height: 58px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(226, 232, 240, 0.7);
+      background: rgba(248, 250, 252, 0.75);
+      backdrop-filter: blur(12px);
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      object-fit: cover;
+      box-shadow: var(--shadow-sm);
+    }
+    .brand-credit {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-left: 8px;
+      padding-left: 12px;
+      border-left: 1px solid var(--border);
+    }
+    .outro-credit {
+      margin-top: 24px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .outro-credit a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+    .outro-credit a:hover {
+      text-decoration: underline;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .icon-btn:hover { border-color: var(--primary-border); color: var(--primary); background: var(--primary-soft); }
+
+    /* Progress bar */
+    .progress-track {
+      height: 3px;
+      background: var(--border);
+      width: 100%;
+      flex-shrink: 0;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #4F46E5, #6366F1, #10B981);
+      width: 12.5%;
+      transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Slides viewport */
+    .stage {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 32px 64px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transform: translateX(40px) scale(0.985);
+      pointer-events: none;
+      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .slide.prev { transform: translateX(-40px) scale(0.985); }
+    .slide.active {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+      pointer-events: auto;
+    }
+
+    .slide-inner {
+      width: 100%;
+      max-width: 1120px;
+      max-height: 100%;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 48px;
+      align-items: center;
+    }
+    .slide-inner.centered {
+      grid-template-columns: 1fr;
+      text-align: center;
+      max-width: 860px;
+    }
+
+    /* Typography */
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      color: var(--primary);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      margin-bottom: 18px;
+    }
+    .eyebrow.green { background: var(--income-soft); border-color: #A7F3D0; color: #059669; }
+    .eyebrow.amber { background: var(--amber-soft); border-color: #FDE68A; color: #D97706; }
+
+    h1 {
+      font-size: clamp(36px, 4.8vw, 58px);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 18px;
+    }
+    h2 {
+      font-size: clamp(28px, 3.3vw, 42px);
+      line-height: 1.14;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 14px;
+    }
+    .accent { color: var(--primary); }
+    .lead {
+      font-size: clamp(15px, 1.4vw, 18px);
+      line-height: 1.62;
+      color: var(--text-secondary);
+      margin-bottom: 24px;
+    }
+
+    /* Hero icon & badges */
+    .hero-icon {
+      width: 96px;
+      height: 96px;
+      border-radius: 26px;
+      margin: 0 auto 24px;
+      box-shadow: 0 20px 44px rgba(79, 70, 229, 0.22), 0 4px 12px rgba(15, 23, 42, 0.08);
+      border: 3px solid #FFFFFF;
+      object-fit: cover;
+    }
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+      margin-top: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 8px 15px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Feature bullet cards */
+    .feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .feature-item {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .feature-dot {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+    .feature-dot.green { background: var(--income-soft); color: var(--income); }
+    .feature-dot.amber { background: var(--amber-soft); color: var(--amber); }
+    .feature-dot.red { background: var(--expense-soft); color: var(--expense); }
+    .feature-item strong { display: block; font-size: 14.5px; font-weight: 700; color: var(--text); margin-bottom: 2px; }
+    .feature-item span { font-size: 13.2px; line-height: 1.45; color: var(--text-secondary); }
+
+    /* Sub-slot switcher on slides with 2 captures */
+    .slot-tabs {
+      display: inline-flex;
+      background: var(--bg-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+      margin-bottom: 14px;
+    }
+    .slot-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .slot-tab.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Phone frame */
+    .phone-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .phone-frame {
+      width: 286px;
+      height: 556px;
+      max-height: 66vh;
+      aspect-ratio: 9 / 19;
+      background: #FFFFFF;
+      border-radius: 40px;
+      padding: 10px;
+      border: 1px solid #E2E8F0;
+      box-shadow: var(--shadow-phone);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .phone-notch {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 84px;
+      height: 20px;
+      background: #0F172A;
+      border-radius: 999px;
+      z-index: 5;
+      opacity: 0.9;
+    }
+    .phone-screen {
+      flex: 1;
+      border-radius: 31px;
+      overflow: hidden;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .phone-screen img.real-shot {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .phone-fallback {
+      position: absolute;
+      inset: 0;
+      padding: 40px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: #F8FAFC;
+    }
+    .slot-hint {
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    /* Built-in light-mode fallback UI cards inside phone */
+    .ui-hdr { display: flex; justify-content: space-between; align-items: center; }
+    .ui-title { font-size: 14px; font-weight: 800; color: #0F172A; }
+    .ui-sub { font-size: 10px; color: #64748B; }
+    .ui-bal-card {
+      background: linear-gradient(135deg, #4F46E5, #6366F1);
+      color: #FFFFFF;
+      border-radius: 18px;
+      padding: 14px;
+      box-shadow: 0 8px 20px rgba(79, 70, 229, 0.25);
+    }
+    .ui-bal-amt { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; margin: 4px 0 8px; }
+    .ui-pill-row { display: flex; gap: 6px; }
+    .ui-glass {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 10px;
+      padding: 6px 8px;
+      font-size: 9.5px;
+      font-weight: 600;
+    }
+    .ui-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 10px 11px;
+    }
+    .ui-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ui-acc-grid { display: flex; gap: 7px; }
+    .ui-acc {
+      flex: 1;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 8px;
+      font-size: 9.5px;
+    }
+    .ui-acc strong { display: block; font-size: 10.5px; color: #0F172A; margin-top: 2px; }
+    .ui-tx { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #F1F5F9; }
+    .ui-tx:last-child { border-bottom: none; padding-bottom: 0; }
+    .ui-tx-ico {
+      width: 28px; height: 28px; border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; flex-shrink: 0;
+    }
+    .ui-tx-name { font-size: 11px; font-weight: 700; color: #0F172A; }
+    .ui-tx-meta { font-size: 9px; color: #64748B; }
+    .ui-amt-neg { font-size: 10.5px; font-weight: 700; color: #EF4444; }
+    .ui-amt-pos { font-size: 10.5px; font-weight: 700; color: #10B981; }
+    .ui-chip-row { display: flex; gap: 5px; flex-wrap: nowrap; }
+    .ui-chip {
+      padding: 4px 9px; border-radius: 999px; font-size: 9.5px; font-weight: 600;
+      border: 1px solid #E2E8F0; background: #FFFFFF; color: #475569;
+    }
+    .ui-chip.active { background: #4F46E5; border-color: #4F46E5; color: #FFFFFF; }
+    .chat-bub {
+      padding: 9px 11px; border-radius: 14px; font-size: 10.5px; line-height: 1.4; max-width: 88%;
+    }
+    .chat-user { align-self: flex-end; background: #4F46E5; color: #FFFFFF; border-bottom-right-radius: 4px; }
+    .chat-bot { align-self: flex-start; background: #FFFFFF; color: #0F172A; border: 1px solid #E2E8F0; border-bottom-left-radius: 4px; }
+    .ui-prog-track { height: 7px; border-radius: 999px; background: #E2E8F0; overflow: hidden; margin-top: 6px; }
+    .ui-prog-fill { height: 100%; border-radius: 999px; }
+    .ui-bars { display: flex; align-items: flex-end; gap: 8px; height: 96px; padding: 10px 6px 0; }
+    .ui-bar-grp { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 100%; }
+    .ui-bar { width: 9px; border-radius: 4px 4px 0 0; }
+
+    /* Grid cards for Slide 7 */
+    .grid-2x2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-top: 24px;
+      text-align: left;
+    }
+    .info-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .info-card .ico {
+      width: 44px; height: 44px; border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 21px; margin-bottom: 12px;
+    }
+    .info-card h3 { font-size: 16.5px; font-weight: 700; margin-bottom: 6px; color: var(--text); }
+    .info-card p { font-size: 13.8px; line-height: 1.55; color: var(--text-secondary); }
+
+    /* Outro steps */
+    .steps-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin: 28px auto 0;
+      max-width: 780px;
+      text-align: left;
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+    .step-num {
+      width: 28px; height: 28px; border-radius: 999px;
+      background: var(--primary-soft); color: var(--primary);
+      font-size: 13px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 10px;
+    }
+    .step-card strong { display: block; font-size: 14px; margin-bottom: 4px; }
+    .step-card span { font-size: 12.8px; color: var(--text-secondary); line-height: 1.45; }
+    .cta-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 10px;
+      padding: 14px 28px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #FFFFFF;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      box-shadow: 0 14px 32px rgba(79, 70, 229, 0.28);
+    }
+
+    /* Bottom controls */
+    .controls {
+      height: 64px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid rgba(226, 232, 240, 0.7);
+      background: rgba(248, 250, 252, 0.75);
+      backdrop-filter: blur(12px);
+      flex-shrink: 0;
+    }
+    .nav-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 9px 18px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.15s ease;
+    }
+    .nav-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .nav-btn.primary { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+    .nav-btn.primary:hover:not(:disabled) { background: #4338CA; color: #FFFFFF; }
+    .dots { display: flex; gap: 7px; align-items: center; }
+    .dot {
+      width: 8px; height: 8px; border-radius: 999px; background: #CBD5E1;
+      border: none; cursor: pointer; transition: all 0.22s ease; padding: 0;
+    }
+    .dot.active { width: 26px; background: var(--primary); }
+    .counter { font-size: 13px; color: var(--text-muted); font-weight: 600; margin-left: 10px; }
+
+    /* Overview modal */
+    .overview-modal {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; padding: 32px;
+    }
+    .overview-modal.open { display: flex; }
+    .overview-panel {
+      background: var(--surface); border-radius: 24px; padding: 28px;
+      max-width: 880px; width: 100%; box-shadow: 0 28px 80px rgba(15, 23, 42, 0.28);
+    }
+    .overview-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 18px;
+    }
+    .ov-item {
+      border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+      text-align: left; background: var(--bg); cursor: pointer; transition: all 0.15s ease;
+    }
+    .ov-item:hover, .ov-item.active { border-color: var(--primary); background: var(--primary-soft); }
+    .ov-item small { display: block; font-size: 11px; color: var(--text-muted); font-weight: 700; margin-bottom: 4px; }
+    .ov-item strong { font-size: 13.5px; color: var(--text); }
+
+    /* Responsive */
+    @media (max-width: 860px) {
+      .brand-credit { display: none; }
+      .slide { padding: 20px; overflow-y: auto; align-items: flex-start; }
+      .slide-inner { grid-template-columns: 1fr; gap: 24px; padding-bottom: 20px; }
+      .phone-frame { width: 240px; height: 460px; max-height: none; }
+      .grid-2x2, .steps-row { grid-template-columns: 1fr; }
+      .overview-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    /* Print to PDF (16:9 landscape, one slide per page) */
+    @media print {
+      @page { size: landscape; margin: 0; }
+      html, body { overflow: visible; height: auto; background: #F8FAFC; }
+      .topbar, .controls, .progress-track, .overview-modal, .slot-hint, .slot-tabs { display: none !important; }
+      .deck, .stage { display: block; height: auto; overflow: visible; }
+      .slide {
+        position: relative !important;
+        opacity: 1 !important;
+        transform: none !important;
+        pointer-events: auto !important;
+        height: 100vh;
+        width: 100vw;
+        page-break-after: always;
+        break-after: page;
+        padding: 40px 56px;
+      }
+      .slide:last-child { page-break-after: auto; break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-decor">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+  </div>
+
+  <div class="deck">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../assets/app-icon.png" alt="DompetKu" onerror="this.style.display='none'" />
+        <span>DompetKu</span>
+        <span class="brand-credit">Made by FluffyKitten · fluffykitten.dev@gmail.com</span>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="overviewBtn" title="Overview (O)">Overview</button>
+        <button class="icon-btn" id="printBtn" title="Export PDF (Ctrl+P)">PDF</button>
+        <button class="icon-btn" id="fullscreenBtn" title="Fullscreen (F)">Fullscreen</button>
+      </div>
+    </header>
+
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+
+    <main class="stage" id="stage">
+      <!-- SLIDE 1: Hero -->
+      <section class="slide active" data-title="Meet DompetKu">
+        <div class="slide-inner centered">
+          <div>
+            <img class="hero-icon" src="../assets/app-icon.png" alt="DompetKu App Icon" />
+            <div class="eyebrow">Personal Finance Walkthrough</div>
+            <h1>Track your money.<br /><span class="accent">Without the spreadsheet stress.</span></h1>
+            <p class="lead" style="max-width: 640px; margin: 0 auto 28px;">
+              Meet <strong>DompetKu</strong> — a fast, friendly Android app built for everyday Indonesian wallets,
+              e-wallet notifications, smart budgets, and total privacy. No accounts, no cloud, no ads.
+            </p>
+            <div class="badge-row">
+              <span class="pill">🔒 100% Offline &amp; Private</span>
+              <span class="pill">💬 Chat Quick-Entry</span>
+              <span class="pill">⚡ GoPay • ShopeePay • Livin' • Bank Jago</span>
+              <span class="pill">📊 Budgets &amp; PDF Reports</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 2: Core Daily Flow -->
+      <section class="slide" data-title="Core Daily Flow">
+        <div class="slide-inner">
+          <div>
+            <div class="eyebrow">Daily Essentials</div>
+            <h2>Everything you need,<br /><span class="accent">one calm glance away.</span></h2>
+            <p class="lead">
+              See all your wallets together, hide balances when you're in public, filter transactions in a tap,
+              and crunch numbers directly with the built-in calculator.
+            </p>
+            <div class="feature-list">
+              <div class="feature-item">
+                <div class="feature-dot">👁</div>
+                <div>
+                  <strong>Synced Balance Privacy</strong>
+                  <span>One tap hides your total balance and every individual account balance across the Dashboard.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot green">⇄</div>
+                <div>
+                  <strong>Fast Transactions &amp; Swipe Actions</strong>
+                  <span>Quick filter chips, grouped daily totals, swipe right to duplicate, swipe left to delete with 5s Undo.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot amber">🧮</div>
+                <div>
+                  <strong>Built-in Calculator Sheet</strong>
+                  <span>Supports +, −, ×, ÷, and % right inside the amount entry sheet — no switching apps.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="phone-col">
+            <div class="slot-tabs" data-group="s2">
+              <button class="slot-tab active" data-slot="01-dashboard">Dashboard</button>
+              <button class="slot-tab" data-slot="02-transactions">Transactions</button>
+            </div>
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen" data-phone-slot="01-dashboard">
+                <img class="real-shot" data-src-base="../assets/01-dashboard" alt="DompetKu Dashboard" style="display:none;" />
+                <div class="phone-fallback" data-fallback="01-dashboard">
+                  <div class="ui-hdr">
+                    <div>
+                      <div class="ui-sub">Good evening</div>
+                      <div class="ui-title">DompetKu</div>
+                    </div>
+                    <span style="font-size:15px;">⚙️</span>
+                  </div>
+                  <div class="ui-bal-card">
+                    <div class="ui-row"><span style="font-size:10px;opacity:0.85;">Total Balance</span><span style="font-size:12px;">👁</span></div>
+                    <div class="ui-bal-amt">Rp 14.850.000</div>
+                    <div class="ui-pill-row">
+                      <div class="ui-glass">↓ Rp 8.0M</div>
+                      <div class="ui-glass">↑ Rp 3.4M</div>
+                    </div>
+                  </div>
+                  <div class="ui-acc-grid">
+                    <div class="ui-acc"><span style="color:#00AED6;font-weight:700;">GoPay</span><strong>Rp 650K</strong></div>
+                    <div class="ui-acc"><span style="color:#6366F1;font-weight:700;">Bank Jago</span><strong>Rp 11.2M</strong></div>
+                    <div class="ui-acc"><span style="color:#10B981;font-weight:700;">Cash</span><strong>Rp 3.0M</strong></div>
+                  </div>
+                  <div class="ui-card" style="flex:1;">
+                    <div class="ui-row" style="margin-bottom:6px;"><strong style="font-size:11px;">Recent</strong><span class="ui-sub">See all</span></div>
+                    <div class="ui-tx">
+                      <div class="ui-tx-ico" style="background:#FEF2F2;">☕</div>
+                      <div style="flex:1;"><div class="ui-tx-name">Kopi Kenangan</div><div class="ui-tx-meta">GoPay • Coffee</div></div>
+                      <div class="ui-amt-neg">-Rp 28.000</div>
+                    </div>
+                    <div class="ui-tx">
+                      <div class="ui-tx-ico" style="background:#ECFDF5;">💼</div>
+                      <div style="flex:1;"><div class="ui-tx-name">Monthly Salary</div><div class="ui-tx-meta">Bank Jago • Income</div></div>
+                      <div class="ui-amt-pos">+Rp 8.000.000</div>
+                    </div>
+                    <div class="ui-tx">
+                      <div class="ui-tx-ico" style="background:#EEF2FF;">⚡</div>
+                      <div style="flex:1;"><div class="ui-tx-name">PLN Token</div><div class="ui-tx-meta">Livin' • Bills</div></div>
+                      <div class="ui-amt-neg">-Rp 250.000</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="phone-screen" data-phone-slot="02-transactions" style="display:none;">
+                <img class="real-shot" data-src-base="../assets/02-transactions" alt="DompetKu Transactions" style="display:none;" />
+                <div class="phone-fallback" data-fallback="02-transactions">
+                  <div class="ui-hdr"><div class="ui-title">Transactions</div><span style="font-size:12px;color:#4F46E5;font-weight:700;">Filter</span></div>
+                  <div class="ui-chip-row">
+                    <span class="ui-chip active">All</span>
+                    <span class="ui-chip">Expense</span>
+                    <span class="ui-chip">Income</span>
+                    <span class="ui-chip">Transfer</span>
+                  </div>
+                  <div class="ui-card">
+                    <div class="ui-row" style="margin-bottom:6px;"><strong style="font-size:10.5px;">Today</strong><span class="ui-amt-neg">-Rp 103.000</span></div>
+                    <div class="ui-tx">
+                      <div class="ui-tx-ico" style="background:#FEF2F2;">🍜</div>
+                      <div style="flex:1;"><div class="ui-tx-name">Bakmi GM</div><div class="ui-tx-meta">ShopeePay • Food</div></div>
+                      <div class="ui-amt-neg">-Rp 75.000</div>
+                    </div>
+                    <div class="ui-tx">
+                      <div class="ui-tx-ico" style="background:#FEF2F2;">☕</div>
+                      <div style="flex:1;"><div class="ui-tx-name">Kopi Kenangan</div><div class="ui-tx-meta">GoPay • Coffee</div></div>
+                      <div class="ui-amt-neg">-Rp 28.000</div>
+                    </div>
+                  </div>
+                  <div class="ui-card" style="background:#EEF2FF;border-color:#C7D2FE;margin-top:auto;">
+                    <div class="ui-sub" style="color:#4F46E5;font-weight:700;">Quick Tip</div>
+                    <div style="font-size:10px;color:#334155;margin-top:3px;">Swipe right to duplicate a repeat expense, or swipe left to delete with 5s Undo.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="slot-hint" data-hint-for="01-dashboard">Drop showcase/assets/01-dashboard.png to show your real screen</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 3: Chat Quick-Entry & Widget -->
+      <section class="slide" data-title="Chat & Home Widget">
+        <div class="slide-inner">
+          <div>
+            <div class="eyebrow">Speed Logging</div>
+            <h2>Log an expense<br /><span class="accent">like texting a friend.</span></h2>
+            <p class="lead">
+              Skip opening multi-step forms. Just type casually in English or Bahasa Indonesia — DompetKu detects
+              the amount, wallet, category, and even your subcategory automatically.
+            </p>
+            <div class="feature-list">
+              <div class="feature-item">
+                <div class="feature-dot">💬</div>
+                <div>
+                  <strong>Natural Chat Commands</strong>
+                  <span>Type <code>"kopi 28k gopay"</code>, <code>"gaji 8jt jago"</code>, or check budget status with the built-in <code>?</code> command guide.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot green">🏠</div>
+                <div>
+                  <strong>2×1 Quick-Chat Pill Widget</strong>
+                  <span>Tap the tiny pill right on your Android home screen to open a floating chat box without launching the full app.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="phone-col">
+            <div class="slot-tabs" data-group="s3">
+              <button class="slot-tab active" data-slot="03-chat">Chat Entry</button>
+              <button class="slot-tab" data-slot="04-widget">Home Widget</button>
+            </div>
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen" data-phone-slot="03-chat">
+                <img class="real-shot" data-src-base="../assets/03-chat" alt="DompetKu Chat Quick Entry" style="display:none;" />
+                <div class="phone-fallback" data-fallback="03-chat">
+                  <div class="ui-hdr"><div class="ui-title">Chat Entry</div><span style="font-size:13px;color:#4F46E5;font-weight:800;">?</span></div>
+                  <div style="display:flex;flex-direction:column;gap:8px;flex:1;">
+                    <div class="chat-bub chat-user">kopi 28k gopay</div>
+                    <div class="chat-bub chat-bot">
+                      <strong>Saved Expense ✓</strong><br />
+                      Rp 28.000 • Food › Coffee<br />
+                      <span style="color:#64748B;font-size:9.5px;">Wallet: GoPay · Bills left: Rp 420K</span>
+                    </div>
+                    <div class="chat-bub chat-user">transfer 500k jago ke gopay</div>
+                    <div class="chat-bub chat-bot">
+                      <strong>Saved Transfer ✓</strong><br />
+                      Rp 500.000<br />
+                      <span style="color:#64748B;font-size:9.5px;">Bank Jago → GoPay</span>
+                    </div>
+                    <div class="chat-bub chat-user">gaji 8jt jago</div>
+                    <div class="chat-bub chat-bot">
+                      <strong>Saved Income ✓</strong><br />
+                      +Rp 8.000.000 • Salary
+                    </div>
+                  </div>
+                  <div class="ui-card" style="border-radius:999px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">
+                    <span class="ui-sub">Type "makan 35k cash"...</span>
+                    <span style="color:#4F46E5;font-weight:800;font-size:12px;">➤</span>
+                  </div>
+                </div>
+              </div>
+              <div class="phone-screen" data-phone-slot="04-widget" style="display:none;">
+                <img class="real-shot" data-src-base="../assets/04-widget" alt="DompetKu Home Widget" style="display:none;" />
+                <div class="phone-fallback" data-fallback="04-widget" style="background:linear-gradient(160deg,#E0E7FF 0%,#F8FAFC 55%,#D1FAE5 100%);justify-content:center;align-items:center;">
+                  <div style="text-align:center;margin-bottom:16px;">
+                    <div style="font-size:32px;font-weight:800;color:#0F172A;letter-spacing:-0.03em;">19:42</div>
+                    <div style="font-size:10.5px;color:#475569;font-weight:600;">Saturday, 26 Dec</div>
+                  </div>
+                  <div style="width:90%;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:999px;padding:12px 16px;box-shadow:0 12px 28px rgba(79,70,229,0.18);display:flex;align-items:center;gap:10px;">
+                    <span style="width:28px;height:28px;border-radius:999px;background:#4F46E5;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;">💬</span>
+                    <div style="flex:1;"><div style="font-size:11.5px;font-weight:700;color:#0F172A;">Quick Chat</div><div style="font-size:9px;color:#64748B;">Tap to log without opening app</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="slot-hint" data-hint-for="03-chat">Drop showcase/assets/03-chat.png to show your real screen</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 4: Auto-Sync Notifications -->
+      <section class="slide" data-title="Auto-Sync Notifications">
+        <div class="slide-inner">
+          <div>
+            <div class="eyebrow green">Automatic Magic</div>
+            <h2>Reads your bank alerts.<br /><span class="accent">Keeps everything on your phone.</span></h2>
+            <p class="lead">
+              Every time you pay with GoPay, ShopeePay, Livin' by Mandiri, or Bank Jago / Jago Syariah,
+              DompetKu queues it locally in your Pending Inbox for a quick one-tap approval.
+            </p>
+            <div class="feature-list">
+              <div class="feature-item">
+                <div class="feature-dot green">🔔</div>
+                <div>
+                  <strong>4 Local Indonesian Providers</strong>
+                  <span>Supports GoPay, ShopeePay, Livin' by Mandiri, and Bank Jago / Jago Syariah notifications.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot">⇄</div>
+                <div>
+                  <strong>Smart Transfer Merge</strong>
+                  <span>Moved money from Jago to GoPay? DompetKu spots both notifications and merges them into one clean transfer.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot amber">🛡️</div>
+                <div>
+                  <strong>Review Before Saving</strong>
+                  <span>Nothing hits your ledger until you tap Approve — edit, dismiss, or Approve All anytime.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="phone-col">
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen" data-phone-slot="05-autosync">
+                <img class="real-shot" data-src-base="../assets/05-autosync" alt="DompetKu Auto-Sync" style="display:none;" />
+                <div class="phone-fallback" data-fallback="05-autosync">
+                  <div class="ui-hdr"><div class="ui-title">Pending Inbox</div><span style="font-size:10px;color:#4F46E5;font-weight:700;">Approve All</span></div>
+                  <div class="ui-card" style="background:#EEF2FF;border-color:#C7D2FE;">
+                    <div style="font-size:10px;font-weight:800;color:#4F46E5;">⇄ Transfer Detected</div>
+                    <div style="font-size:10px;color:#334155;margin:3px 0 8px;">Bank Jago → GoPay • Rp 500.000</div>
+                    <div style="display:inline-block;background:#4F46E5;color:#fff;font-size:9.5px;font-weight:700;padding:5px 10px;border-radius:8px;">Merge as Transfer</div>
+                  </div>
+                  <div class="ui-card">
+                    <div class="ui-row"><span style="font-size:9.5px;font-weight:700;color:#00AED6;background:#ECFEFF;padding:2px 7px;border-radius:6px;">GoPay</span><span class="ui-sub">Just now</span></div>
+                    <div class="ui-row" style="margin-top:6px;"><strong style="font-size:11.5px;">Warung Nusantara</strong><span class="ui-amt-neg">-Rp 35.000</span></div>
+                    <div class="ui-row" style="margin-top:8px;border-top:1px solid #F1F5F9;padding-top:7px;">
+                      <span style="font-size:9.5px;color:#64748B;">Dismiss</span>
+                      <span style="font-size:9.5px;color:#4F46E5;font-weight:700;">Edit</span>
+                      <span style="font-size:9.5px;background:#4F46E5;color:#fff;padding:3px 10px;border-radius:6px;font-weight:700;">Approve</span>
+                    </div>
+                  </div>
+                  <div class="ui-card">
+                    <div class="ui-row"><span style="font-size:9.5px;font-weight:700;color:#EE4D2D;background:#FFF1F2;padding:2px 7px;border-radius:6px;">ShopeePay</span><span class="ui-sub">12m ago</span></div>
+                    <div class="ui-row" style="margin-top:6px;"><strong style="font-size:11.5px;">Indomaret Point</strong><span class="ui-amt-neg">-Rp 42.500</span></div>
+                  </div>
+                  <div class="ui-card">
+                    <div class="ui-row"><span style="font-size:9.5px;font-weight:700;color:#7C3AED;background:#F5F3FF;padding:2px 7px;border-radius:6px;">Bank Jago</span><span class="ui-sub">1h ago</span></div>
+                    <div class="ui-row" style="margin-top:6px;"><strong style="font-size:11.5px;">GrabFood</strong><span class="ui-amt-neg">-Rp 61.000</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="slot-hint">Drop showcase/assets/05-autosync.png to show your real screen</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 5: Hybrid Budgets & Subcategories -->
+      <section class="slide" data-title="Budgets & Subcategories">
+        <div class="slide-inner">
+          <div>
+            <div class="eyebrow amber">Smart Planning</div>
+            <h2>One parent budget.<br /><span class="accent">Clear splits inside.</span></h2>
+            <p class="lead">
+              Set a monthly budget like <strong>Rp 1,000,000 for Bills</strong> and break it down into
+              Electricity, Internet, and Streaming — DompetKu warns you gently when you cross 80%.
+            </p>
+            <div class="feature-list">
+              <div class="feature-item">
+                <div class="feature-dot amber">📂</div>
+                <div>
+                  <strong>Hybrid Parent + Subcategory Budgets</strong>
+                  <span>Track the big picture and the exact items inside each category without cluttering your screen.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot red">⚠</div>
+                <div>
+                  <strong>80% Early Warning Alerts</strong>
+                  <span>Spot rising costs before the month ends so there are no surprises on payday.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot">🎨</div>
+                <div>
+                  <strong>67 Icons + Bilingual Search</strong>
+                  <span>Customize every category and subcategory with clean icons organized across 6 themes.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="phone-col">
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen" data-phone-slot="06-budgets">
+                <img class="real-shot" data-src-base="../assets/06-budgets" alt="DompetKu Budgets" style="display:none;" />
+                <div class="phone-fallback" data-fallback="06-budgets">
+                  <div class="ui-hdr"><div class="ui-title">December Budgets</div><span class="ui-sub">⚙️</span></div>
+                  <div class="ui-card">
+                    <div class="ui-row"><strong style="font-size:12px;">🧾 Bills</strong><span style="font-size:10px;font-weight:700;color:#D97706;">82%</span></div>
+                    <div class="ui-sub" style="margin-top:2px;">Rp 820.000 / Rp 1.000.000</div>
+                    <div class="ui-prog-track"><div class="ui-prog-fill" style="width:82%;background:#F59E0B;"></div></div>
+                    <div style="margin-top:10px;padding-left:10px;border-left:2px solid #E2E8F0;display:flex;flex-direction:column;gap:8px;">
+                      <div>
+                        <div class="ui-row"><span style="font-size:10px;font-weight:600;">⚡ Electricity</span><span class="ui-sub">450K / 500K</span></div>
+                        <div class="ui-prog-track"><div class="ui-prog-fill" style="width:90%;background:#EF4444;"></div></div>
+                      </div>
+                      <div>
+                        <div class="ui-row"><span style="font-size:10px;font-weight:600;">📶 Internet</span><span class="ui-sub">250K / 300K</span></div>
+                        <div class="ui-prog-track"><div class="ui-prog-fill" style="width:83%;background:#F59E0B;"></div></div>
+                      </div>
+                      <div>
+                        <div class="ui-row"><span style="font-size:10px;font-weight:600;">🎬 Streaming</span><span class="ui-sub">120K / 200K</span></div>
+                        <div class="ui-prog-track"><div class="ui-prog-fill" style="width:60%;background:#10B981;"></div></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ui-card">
+                    <div class="ui-row"><strong style="font-size:12px;">🍽 Food &amp; Drinks</strong><span style="font-size:10px;font-weight:700;color:#10B981;">54%</span></div>
+                    <div class="ui-sub" style="margin-top:2px;">Rp 810.000 / Rp 1.500.000</div>
+                    <div class="ui-prog-track"><div class="ui-prog-fill" style="width:54%;background:#10B981;"></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="slot-hint">Drop showcase/assets/06-budgets.png to show your real screen</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 6: Statistics & Reports -->
+      <section class="slide" data-title="Stats & Reports">
+        <div class="slide-inner">
+          <div>
+            <div class="eyebrow">Insights &amp; Exports</div>
+            <h2>Understand your habits.<br /><span class="accent">Export clean reports anytime.</span></h2>
+            <p class="lead">
+              Visualize how your income and spending move over 6 months, spot your biggest categories,
+              and share polished PDF or Excel reports in one tap.
+            </p>
+            <div class="feature-list">
+              <div class="feature-item">
+                <div class="feature-dot green">📈</div>
+                <div>
+                  <strong>6-Month Income vs. Expense Trend</strong>
+                  <span>Compare monthly cash flow alongside clear category percentages and summaries.</span>
+                </div>
+              </div>
+              <div class="feature-item">
+                <div class="feature-dot">📄</div>
+                <div>
+                  <strong>Modern PDF &amp; Excel (.xlsx) Export</strong>
+                  <span>Choose a custom range and generate ready-to-share financial reports straight on your phone.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="phone-col">
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen" data-phone-slot="07-stats-pdf">
+                <img class="real-shot" data-src-base="../assets/07-stats-pdf" alt="DompetKu Statistics" style="display:none;" />
+                <div class="phone-fallback" data-fallback="07-stats-pdf">
+                  <div class="ui-hdr"><div class="ui-title">Statistics</div><span style="font-size:10px;color:#4F46E5;font-weight:700;">Export</span></div>
+                  <div class="ui-card">
+                    <div style="font-size:10.5px;font-weight:700;margin-bottom:4px;">6-Month Trend</div>
+                    <div class="ui-bars">
+                      <div class="ui-bar-grp"><div class="ui-bar" style="height:68%;background:#10B981;"></div><div class="ui-bar" style="height:44%;background:#EF4444;"></div></div>
+                      <div class="ui-bar-grp"><div class="ui-bar" style="height:72%;background:#10B981;"></div><div class="ui-bar" style="height:52%;background:#EF4444;"></div></div>
+                      <div class="ui-bar-grp"><div class="ui-bar" style="height:66%;background:#10B981;"></div><div class="ui-bar" style="height:38%;background:#EF4444;"></div></div>
+                      <div class="ui-bar-grp"><div class="ui-bar" style="height:78%;background:#10B981;"></div><div class="ui-bar" style="height:46%;background:#EF4444;"></div></div>
+                      <div class="ui-bar-grp"><div class="ui-bar" style="height:82%;background:#10B981;"></div><div class="ui-bar" style="height:40%;background:#EF4444;"></div></div>
+                    </div>
+                  </div>
+                  <div class="ui-card">
+                    <div style="font-size:10.5px;font-weight:700;margin-bottom:8px;">Top Spending</div>
+                    <div class="ui-row" style="margin-bottom:6px;"><span style="font-size:10px;">Food &amp; Drinks</span><strong style="font-size:10px;">38%</strong></div>
+                    <div class="ui-row" style="margin-bottom:6px;"><span style="font-size:10px;">Bills &amp; Utilities</span><strong style="font-size:10px;">29%</strong></div>
+                    <div class="ui-row"><span style="font-size:10px;">Transport</span><strong style="font-size:10px;">17%</strong></div>
+                  </div>
+                  <div style="display:flex;gap:8px;margin-top:auto;">
+                    <div class="ui-card" style="flex:1;text-align:center;background:#EEF2FF;border-color:#C7D2FE;padding:9px;"><strong style="font-size:10px;color:#4F46E5;">PDF Report</strong></div>
+                    <div class="ui-card" style="flex:1;text-align:center;background:#ECFDF5;border-color:#A7F3D0;padding:9px;"><strong style="font-size:10px;color:#059669;">Excel .xlsx</strong></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="slot-hint">Drop showcase/assets/07-stats-pdf.png to show your real screen</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 7: Privacy & Extras -->
+      <section class="slide" data-title="Privacy & Polish">
+        <div class="slide-inner centered">
+          <div>
+            <div class="eyebrow green">Peace of Mind</div>
+            <h2>Private by design.<br /><span class="accent">Comfortable to use every day.</span></h2>
+            <p class="lead" style="max-width: 620px; margin: 0 auto;">
+              Your financial history belongs on your phone — not on someone else's server.
+            </p>
+            <div class="grid-2x2">
+              <div class="info-card">
+                <div class="ico" style="background:var(--income-soft);color:var(--income);">🔒</div>
+                <h3>100% Offline SQLite Database</h3>
+                <p>No sign-up, no bank passwords, no tracking. Everything stays locally on your device, including notification parsing.</p>
+              </div>
+              <div class="info-card">
+                <div class="ico" style="background:var(--primary-soft);color:var(--primary);">💾</div>
+                <h3>One-Tap Backup &amp; Restore</h3>
+                <p>Switching phones? Export a complete backup (accounts, transactions, budgets, rules &amp; chat history) and restore anytime.</p>
+              </div>
+              <div class="info-card">
+                <div class="ico" style="background:var(--amber-soft);color:var(--amber);">🎨</div>
+                <h3>Light, Dark &amp; 5 Accent Themes</h3>
+                <p>Pick your favorite color preset and it syncs across the entire app and all 3 Android home screen widgets.</p>
+              </div>
+              <div class="info-card">
+                <div class="ico" style="background:var(--expense-soft);color:var(--expense);">🚀</div>
+                <h3>Built-In Auto-Updater</h3>
+                <p>Get notified right inside DompetKu whenever a new version drops — tap once to download and update smoothly.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 8: Casual Outro -->
+      <section class="slide" data-title="Get DompetKu">
+        <div class="slide-inner centered">
+          <div>
+            <img class="hero-icon" src="../assets/app-icon.png" alt="DompetKu App Icon" />
+            <div class="eyebrow">Want to try it?</div>
+            <h2>Simple money tracking,<br /><span class="accent">built for everyday life.</span></h2>
+            <p class="lead" style="max-width: 560px; margin: 0 auto 22px;">
+              Free, lightweight, and made for Android — ready whenever you want to take it for a spin.
+            </p>
+            <div class="cta-box">💬 Message me for the APK!</div>
+            <div class="outro-credit">
+              Made by FluffyKitten · <a href="mailto:fluffykitten.dev@gmail.com">fluffykitten.dev@gmail.com</a>
+            </div>
+            <div class="steps-row">
+              <div class="step-card">
+                <div class="step-num">1</div>
+                <strong>Install the APK</strong>
+                <span>Message me and I'll send you the latest signed build.</span>
+              </div>
+              <div class="step-card">
+                <div class="step-num">2</div>
+                <strong>Add your wallets</strong>
+                <span>Set up Cash, Bank Jago, GoPay, or ShopeePay in seconds.</span>
+              </div>
+              <div class="step-card">
+                <div class="step-num">3</div>
+                <strong>Start logging</strong>
+                <span>Use Chat Entry, the home widget, or turn on Auto-Sync.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="controls">
+      <button class="nav-btn" id="prevBtn">← Previous</button>
+      <div style="display:flex;align-items:center;">
+        <div class="dots" id="dots"></div>
+        <span class="counter" id="counter">1 / 8</span>
+      </div>
+      <button class="nav-btn primary" id="nextBtn">Next →</button>
+    </footer>
+  </div>
+
+  <!-- Slide overview modal -->
+  <div class="overview-modal" id="overviewModal">
+    <div class="overview-panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:18px;font-weight:800;">Jump to slide</h3>
+        <button class="icon-btn" id="closeOverviewBtn">Close (Esc)</button>
+      </div>
+      <div class="overview-grid" id="overviewGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const dotsEl = document.getElementById('dots');
+    const counterEl = document.getElementById('counter');
+    const progressFill = document.getElementById('progressFill');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const overviewModal = document.getElementById('overviewModal');
+    const overviewGrid = document.getElementById('overviewGrid');
+    let current = 0;
+
+    // Build dots & overview
+    slides.forEach((s, i) => {
+      const dot = document.createElement('button');
+      dot.className = 'dot' + (i === 0 ? ' active' : '');
+      dot.title = s.dataset.title || `Slide ${i + 1}`;
+      dot.addEventListener('click', () => goTo(i));
+      dotsEl.appendChild(dot);
+
+      const ov = document.createElement('button');
+      ov.className = 'ov-item' + (i === 0 ? ' active' : '');
+      ov.innerHTML = `<small>SLIDE ${i + 1}</small><strong>${s.dataset.title || ''}</strong>`;
+      ov.addEventListener('click', () => { goTo(i); closeOverview(); });
+      overviewGrid.appendChild(ov);
+    });
+
+    function goTo(index) {
+      const clamped = Math.max(0, Math.min(slides.length - 1, index));
+      current = clamped;
+      slides.forEach((s, i) => {
+        s.classList.remove('active', 'prev');
+        if (i === current) s.classList.add('active');
+        else if (i < current) s.classList.add('prev');
+      });
+      Array.from(dotsEl.children).forEach((d, i) => d.classList.toggle('active', i === current));
+      Array.from(overviewGrid.children).forEach((o, i) => o.classList.toggle('active', i === current));
+      counterEl.textContent = `${current + 1} / ${slides.length}`;
+      progressFill.style.width = `${((current + 1) / slides.length) * 100}%`;
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === slides.length - 1;
+    }
+
+    prevBtn.addEventListener('click', () => goTo(current - 1));
+    nextBtn.addEventListener('click', () => goTo(current + 1));
+
+    function openOverview() { overviewModal.classList.add('open'); }
+    function closeOverview() { overviewModal.classList.remove('open'); }
+    document.getElementById('overviewBtn').addEventListener('click', openOverview);
+    document.getElementById('closeOverviewBtn').addEventListener('click', closeOverview);
+    overviewModal.addEventListener('click', (e) => { if (e.target === overviewModal) closeOverview(); });
+
+    document.getElementById('printBtn').addEventListener('click', () => window.print());
+    document.getElementById('fullscreenBtn').addEventListener('click', () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeOverview(); return; }
+      if (overviewModal.classList.contains('open')) return;
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); goTo(current + 1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goTo(current - 1); }
+      else if (e.key.toLowerCase() === 'o') { openOverview(); }
+      else if (e.key.toLowerCase() === 'f') { document.getElementById('fullscreenBtn').click(); }
+      else if (e.key === 'Home') { goTo(0); }
+      else if (e.key === 'End') { goTo(slides.length - 1); }
+    });
+
+    // Touch swipe navigation
+    let touchStartX = null;
+    const stage = document.getElementById('stage');
+    stage.addEventListener('touchstart', (e) => { touchStartX = e.changedTouches[0].clientX; }, { passive: true });
+    stage.addEventListener('touchend', (e) => {
+      if (touchStartX === null) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(dx) > 55) goTo(current + (dx < 0 ? 1 : -1));
+      touchStartX = null;
+    }, { passive: true });
+
+    // Slot tabs on multi-screenshot slides
+    document.querySelectorAll('.slot-tabs').forEach((tabs) => {
+      const btns = Array.from(tabs.querySelectorAll('.slot-tab'));
+      const col = tabs.closest('.phone-col');
+      const hint = col.querySelector('.slot-hint');
+      btns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.slot;
+          btns.forEach((b) => b.classList.toggle('active', b === btn));
+          col.querySelectorAll('[data-phone-slot]').forEach((scr) => {
+            scr.style.display = scr.dataset.phoneSlot === target ? 'flex' : 'none';
+          });
+          if (hint) {
+            hint.textContent = `Drop showcase/assets/${target}.png to show your real screen`;
+          }
+        });
+      });
+    });
+
+    // Gracefully probe for real drop-in screenshots (.png, .jpg, .jpeg, .webp)
+    const exts = ['png', 'jpg', 'jpeg', 'webp'];
+    document.querySelectorAll('img.real-shot').forEach((img) => {
+      const base = img.dataset.srcBase;
+      const fallback = img.parentElement.querySelector('.phone-fallback');
+      const col = img.closest('.phone-col');
+      const hint = col ? col.querySelector('.slot-hint') : null;
+      let idx = 0;
+      const tryNext = () => {
+        if (idx >= exts.length) return;
+        const ext = exts[idx++];
+        const probe = new Image();
+        probe.onload = () => {
+          img.src = `${base}.${ext}`;
+          img.style.display = 'block';
+          if (fallback) fallback.style.display = 'none';
+          if (hint && base.endsWith(col.querySelector('.slot-tab.active')?.dataset.slot || '')) {
+            hint.style.display = 'none';
+          }
+        };
+        probe.onerror = tryNext;
+        probe.src = `${base}.${ext}`;
+      };
+      tryNext();
+    });
+
+    goTo(0);
+  </script>
+</body>
+</html>

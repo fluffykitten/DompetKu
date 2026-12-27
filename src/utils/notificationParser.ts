@@ -43,6 +43,54 @@ export const SUPPORTED_PROVIDERS: Record<SyncProvider, ProviderMetadata> = {
     packages: ['com.jago.digitalBanking'],
     accountMatchKeywords: ['jago', 'syariah'],
   },
+  bca: {
+    id: 'bca',
+    label: 'BCA (myBCA / m-BCA)',
+    color: '#0060AF',
+    icon: 'bank',
+    packages: ['com.bca.mybca.omni.android', 'com.bca'],
+    accountMatchKeywords: ['bca', 'mybca', 'm-bca'],
+  },
+  dana: {
+    id: 'dana',
+    label: 'DANA',
+    color: '#118EEA',
+    icon: 'wallet',
+    packages: ['id.dana'],
+    accountMatchKeywords: ['dana'],
+  },
+  ovo: {
+    id: 'ovo',
+    label: 'OVO',
+    color: '#4C3494',
+    icon: 'wallet',
+    packages: ['ovo.id'],
+    accountMatchKeywords: ['ovo'],
+  },
+  seabank: {
+    id: 'seabank',
+    label: 'SeaBank',
+    color: '#FF6600',
+    icon: 'bank',
+    packages: ['id.co.bankbkemobile.digitalbank'],
+    accountMatchKeywords: ['seabank', 'sea bank'],
+  },
+  brimo: {
+    id: 'brimo',
+    label: 'BRImo',
+    color: '#00529C',
+    icon: 'bank',
+    packages: ['id.co.bri.brimo'],
+    accountMatchKeywords: ['bri', 'brimo'],
+  },
+  wondr: {
+    id: 'wondr',
+    label: 'wondr by BNI',
+    color: '#F15A22',
+    icon: 'bank',
+    packages: ['id.bni.wondr', 'src.com.bni'],
+    accountMatchKeywords: ['bni', 'wondr'],
+  },
 };
 
 export const PROVIDER_LIST: ProviderMetadata[] = [
@@ -50,6 +98,12 @@ export const PROVIDER_LIST: ProviderMetadata[] = [
   SUPPORTED_PROVIDERS.shopeepay,
   SUPPORTED_PROVIDERS.livin,
   SUPPORTED_PROVIDERS.jago,
+  SUPPORTED_PROVIDERS.bca,
+  SUPPORTED_PROVIDERS.dana,
+  SUPPORTED_PROVIDERS.ovo,
+  SUPPORTED_PROVIDERS.seabank,
+  SUPPORTED_PROVIDERS.brimo,
+  SUPPORTED_PROVIDERS.wondr,
 ];
 
 const SUPER_APP_PACKAGES = new Set(['com.gojek.app', 'com.shopee.id']);
@@ -177,6 +231,8 @@ export interface ParsedTransactionNotification {
   amount: number;
   merchant: string;
   suggestedCategoryName: string;
+  pocketName?: string | null;
+  isTransferLike?: boolean;
   date: string;
   raw_title: string;
   raw_text: string;
@@ -313,11 +369,32 @@ function classifyTransactionType(combinedLower: string): TransactionType | null 
 
 function cleanMerchant(raw: string): string {
   return raw
+    .replace(/^(?:qris|pt\.?|cv\.?|transaksi|pembayaran)\s+/i, '')
     .replace(/\s*(pada|tanggal|sebesar|dengan|melalui|via|menggunakan|pukul|jam|saldo|ref|id)\b.*$/i, '')
+    .replace(/\s+\d{4,}\b.*$/, '')
     .replace(/[\s.,;:!?()\-]+$/g, '')
     .replace(/^[\s.,;:!?()\-]+/g, '')
     .trim()
     .slice(0, 60);
+}
+
+export function extractJagoPocket(title: string, text: string): string | null {
+  const combined = `${title}\n${text}`;
+  const patterns = [
+    /\b(?:dari|ke)\s+Kantong\s+([^.,!\n]+?)(?=\s*(?:\b(?:sebesar|pembayaran|transaksi|rp\.?|idr|kamu|anda|menggunakan|via|dengan)\b|[.,!\n]|$))/i,
+    /\bKantong\s+([^.,!\n]+?)(?=\s*(?:\b(?:sebesar|pembayaran|transaksi|rp\.?|idr|kamu|anda|menggunakan|via|dengan)\b|[.,!\n]|$))/i,
+    /\b(?:from|to)\s+([^.,!\n]+?)\s+Pocket\b/i,
+  ];
+  for (const regex of patterns) {
+    const m = combined.match(regex);
+    if (m && m[1]) {
+      const cleaned = m[1]
+        .replace(/\s*(sebesar|pembayaran|transaksi|kamu|anda|rp\.?|idr)\b.*$/i, '')
+        .trim();
+      if (cleaned.length >= 2) return cleaned;
+    }
+  }
+  return null;
 }
 
 function extractMerchant(title: string, text: string, type: TransactionType): string {
@@ -339,7 +416,7 @@ function extractMerchant(title: string, text: string, type: TransactionType): st
     const m = combined.match(regex);
     if (m && m[1]) {
       const candidate = cleanMerchant(m[1]);
-      if (candidate.length >= 2 && !/^(kamu|anda|saldo|gopay|shopeepay|livin|jago|qris)$/i.test(candidate)) {
+      if (candidate.length >= 2 && !/^(kamu|anda|saldo|gopay|shopeepay|livin|jago|bca|dana|ovo|seabank|brimo|wondr|bni|bri|qris)$/i.test(candidate)) {
         return candidate;
       }
     }
@@ -413,15 +490,24 @@ export function buildNotificationHash(payload: RawNotificationPayload): string {
   return `${payload.packageName}_${payload.timestamp}_${payload.title}_${payload.text}`;
 }
 
-export function parseNotification(
+export type NotificationParseReason =
+  | 'parsed_ok'
+  | 'ignored_package'
+  | 'empty_text'
+  | 'superapp_not_wallet'
+  | 'promo'
+  | 'no_amount'
+  | 'unknown_type';
+
+export function parseNotificationWithReason(
   payload: RawNotificationPayload
-): ParsedTransactionNotification | null {
+): { parsed: ParsedTransactionNotification | null; reason: NotificationParseReason } {
   const provider = detectProvider(payload.packageName);
-  if (!provider) return null;
+  if (!provider) return { parsed: null, reason: 'ignored_package' };
 
   const title = (payload.title || '').trim();
   const text = (payload.text || '').trim();
-  if (!title && !text) return null;
+  if (!title && !text) return { parsed: null, reason: 'empty_text' };
 
   const combined = `${title} ${text}`.trim();
   const combinedLower = combined.toLowerCase();
@@ -429,35 +515,48 @@ export function parseNotification(
   // For super-apps, skip unrelated notifications (rides, shipping, chat, etc.)
   if (SUPER_APP_PACKAGES.has(payload.packageName)) {
     const isWalletRelated = SUPER_APP_WALLET_KEYWORDS.some((k) => combinedLower.includes(k));
-    if (!isWalletRelated) return null;
+    if (!isWalletRelated) return { parsed: null, reason: 'superapp_not_wallet' };
   }
 
-  if (isPromoNotification(combinedLower)) return null;
+  if (isPromoNotification(combinedLower)) return { parsed: null, reason: 'promo' };
 
   const amount = extractRupiahAmount(combined);
-  if (!amount) return null;
+  if (!amount) return { parsed: null, reason: 'no_amount' };
 
   const type = classifyTransactionType(combinedLower);
-  if (!type) return null;
+  if (!type) return { parsed: null, reason: 'unknown_type' };
 
   const merchant = extractMerchant(title, text, type);
   const suggestedCategoryName = suggestCategoryName(type, combinedLower);
+  const pocketName = provider === 'jago' ? extractJagoPocket(title, text) : null;
+  const isTransferLike = /\b(transfer|kirim dana|top up|topup|isi saldo|pindah dana|uang masuk dari)\b/i.test(combinedLower);
   const ts = Number.isFinite(payload.timestamp) && payload.timestamp > 0
     ? payload.timestamp
     : Date.now();
 
   return {
-    source_app: provider,
-    package_name: payload.packageName,
-    type,
-    amount,
-    merchant,
-    suggestedCategoryName,
-    date: toLocalISOString(new Date(ts)),
-    raw_title: title,
-    raw_text: text,
-    notif_hash: buildNotificationHash(payload),
+    reason: 'parsed_ok',
+    parsed: {
+      source_app: provider,
+      package_name: payload.packageName,
+      type,
+      amount,
+      merchant,
+      suggestedCategoryName,
+      pocketName,
+      isTransferLike,
+      date: toLocalISOString(new Date(ts)),
+      raw_title: title,
+      raw_text: text,
+      notif_hash: buildNotificationHash(payload),
+    },
   };
+}
+
+export function parseNotification(
+  payload: RawNotificationPayload
+): ParsedTransactionNotification | null {
+  return parseNotificationWithReason(payload).parsed;
 }
 
 export const SAMPLE_NOTIFICATIONS: Array<{
@@ -531,5 +630,61 @@ export const SAMPLE_NOTIFICATIONS: Array<{
     packageName: 'com.jago.digitalBanking',
     title: 'Uang masuk!',
     text: 'Kamu menerima Rp750.000 dari PT Nusantara ke Kantong Utama.',
+  },
+  {
+    label: 'Jago Pocket (Expense)',
+    provider: 'jago',
+    type: 'expense',
+    packageName: 'com.jago.digitalBanking',
+    title: 'Uang keluar dari Kantong Belanja',
+    text: 'Pembayaran Rp125.000 di Indomaret Point berhasil.',
+  },
+  {
+    label: 'BCA / myBCA (Expense)',
+    provider: 'bca',
+    type: 'expense',
+    packageName: 'com.bca.mybca.omni.android',
+    title: 'Transaksi QRIS Berhasil',
+    text: 'Pembayaran Rp68.000 di QRIS Bakmi GM 00412 berhasil.',
+  },
+  {
+    label: 'DANA (Expense)',
+    provider: 'dana',
+    type: 'expense',
+    packageName: 'id.dana',
+    title: 'Pembayaran DANA Berhasil',
+    text: 'Kamu bayar Rp32.000 di Fore Coffee menggunakan DANA.',
+  },
+  {
+    label: 'OVO (Expense)',
+    provider: 'ovo',
+    type: 'expense',
+    packageName: 'ovo.id',
+    title: 'Transaksi OVO Berhasil',
+    text: 'Pembayaran sebesar Rp54.000 di GrabFood berhasil.',
+  },
+  {
+    label: 'SeaBank (Income)',
+    provider: 'seabank',
+    type: 'income',
+    packageName: 'id.co.bankbkemobile.digitalbank',
+    title: 'Dana Masuk SeaBank',
+    text: 'Kamu menerima transfer masuk sebesar Rp300.000 dari Rani.',
+  },
+  {
+    label: 'BRImo (Expense)',
+    provider: 'brimo',
+    type: 'expense',
+    packageName: 'id.co.bri.brimo',
+    title: 'Pembayaran BRImo Berhasil',
+    text: 'Pembayaran QRIS berhasil sebesar Rp89.000 di Alfamidi.',
+  },
+  {
+    label: 'wondr BNI (Expense)',
+    provider: 'wondr',
+    type: 'expense',
+    packageName: 'id.bni.wondr',
+    title: 'wondr by BNI',
+    text: 'Transaksi berhasil Rp110.000 di Shell TB Simatupang.',
   },
 ];

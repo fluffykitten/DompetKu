@@ -23,16 +23,20 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  errorMessage: string | null;
 }
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, errorMessage: null };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message ? String(error.message) : String(error),
+    };
   }
 
   componentDidCatch(error: Error) {
@@ -40,7 +44,7 @@ class AppErrorBoundary extends React.Component<
   }
 
   handleReset = () => {
-    this.setState({ hasError: false });
+    this.setState({ hasError: false, errorMessage: null });
   };
 
   render() {
@@ -51,6 +55,13 @@ class AppErrorBoundary extends React.Component<
           <Text style={styles.fallbackSubtitle}>
             An unexpected error occurred. Your saved data is safe.
           </Text>
+          {this.state.errorMessage ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorBoxText} numberOfLines={4}>
+                {this.state.errorMessage}
+              </Text>
+            </View>
+          ) : null}
           <TouchableOpacity style={styles.retryButton} onPress={this.handleReset}>
             <Text style={styles.retryButtonText}>Try Again</Text>
           </TouchableOpacity>
@@ -173,7 +184,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#6B7280',
     textAlign: 'center',
+    marginBottom: 16,
+  },
+  errorBox: {
+    maxWidth: '100%',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     marginBottom: 20,
+  },
+  errorBoxText: {
+    fontSize: 12,
+    color: '#EF4444',
+    textAlign: 'center',
   },
   retryButton: {
     backgroundColor: '#6C63FF',

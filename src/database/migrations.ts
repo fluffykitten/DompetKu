@@ -134,6 +134,9 @@ export const initDb = async (): Promise<void> => {
   await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);`);
   await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_account_id ON transactions(account_id);`);
   await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_category_id ON transactions(category_id);`);
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_type_date ON transactions(type, date);`);
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_transactions_acc_amt_date ON transactions(account_id, amount, date);`);
+  await executeSql(`CREATE INDEX IF NOT EXISTS idx_budgets_year_month ON budgets(year, month);`);
   await executeSql(`CREATE INDEX IF NOT EXISTS idx_pending_transactions_status ON pending_transactions(status);`);
   
   await runMigrations();

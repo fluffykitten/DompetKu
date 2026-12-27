@@ -12,6 +12,7 @@ import {
   AppState,
   KeyboardAvoidingView,
   Platform,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -28,12 +29,19 @@ import { PROVIDER_LIST, SAMPLE_NOTIFICATIONS } from '../utils/notificationParser
 import { pendingTransactionRepo } from '../database/repositories/pendingTransactionRepo';
 import {
   AutoSyncConfig,
+  AutoSyncDebugEntry,
   autoResolveAccountMap,
+  clearAutoSyncDebugLogs,
+  getAutoSyncDebugLogs,
+  getDebugCaptureAll,
+  isListenerConnected,
   isNativeSyncAvailable,
   isNotificationPermissionGranted,
   loadAutoSyncConfig,
   openNotificationAccessSettings,
+  requestListenerRebind,
   saveAutoSyncConfig,
+  setDebugCaptureAll,
   simulateNotification,
   syncPendingNotifications,
 } from '../services/notificationSyncService';
@@ -50,8 +58,31 @@ export default function AutoSyncSettingsScreen() {
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [config, setConfig] = useState<AutoSyncConfig>({
     enabled: false,
-    enabledProviders: { gopay: true, shopeepay: true, livin: true, jago: true },
-    accountMap: { gopay: null, shopeepay: null, livin: null, jago: null },
+    autoApproveHighConfidence: false,
+    enabledProviders: {
+      gopay: true,
+      shopeepay: true,
+      livin: true,
+      jago: true,
+      bca: true,
+      dana: true,
+      ovo: true,
+      seabank: true,
+      brimo: true,
+      wondr: true,
+    },
+    accountMap: {
+      gopay: null,
+      shopeepay: null,
+      livin: null,
+      jago: null,
+      bca: null,
+      dana: null,
+      ovo: null,
+      seabank: null,
+      brimo: null,
+      wondr: null,
+    },
   });
   const [pendingCount, setPendingCount] = useState(0);
 
@@ -63,6 +94,12 @@ export default function AutoSyncSettingsScreen() {
   const [simProvider, setSimProvider] = useState<SyncProvider>('gopay');
   const [simTitle, setSimTitle] = useState('Pembayaran QRIS berhasil');
   const [simText, setSimText] = useState('Kamu bayar Rp35.000 di Warung Nusantara');
+
+  // Diagnostics & Debug Log
+  const [diagExpanded, setDiagExpanded] = useState(false);
+  const [listenerConnected, setListenerConnected] = useState(false);
+  const [captureAllDebug, setCaptureAllDebug] = useState(false);
+  const [debugLogs, setDebugLogs] = useState<AutoSyncDebugEntry[]>([]);
   const configRef = useRef<AutoSyncConfig>(config);
   const requestIdRef = useRef(0);
   const isFirstFocusRef = useRef(true);
@@ -70,6 +107,21 @@ export default function AutoSyncSettingsScreen() {
   useEffect(() => {
     configRef.current = config;
   }, [config]);
+
+  const refreshDiagnostics = useCallback(async () => {
+    try {
+      const [connected, capAll, logs] = await Promise.all([
+        isListenerConnected(),
+        getDebugCaptureAll(),
+        getAutoSyncDebugLogs(),
+      ]);
+      setListenerConnected(connected);
+      setCaptureAllDebug(capAll);
+      setDebugLogs(logs);
+    } catch (e) {
+      console.warn('AutoSync diagnostics refresh error:', e);
+    }
+  }, []);
 
   const refreshState = useCallback(async (skipAccounts = false) => {
     const requestId = ++requestIdRef.current;
@@ -89,11 +141,52 @@ export default function AutoSyncSettingsScreen() {
       const count = await pendingTransactionRepo.getPendingCount();
       if (requestId !== requestIdRef.current) return;
       setPendingCount(count);
+      await refreshDiagnostics();
     } catch (e: any) {
       if (requestId !== requestIdRef.current) return;
       console.warn('AutoSync refresh error:', e);
     }
-  }, [refreshAccounts]);
+  }, [refreshAccounts, refreshDiagnostics]);
+
+  const handleRebindListener = async () => {
+    const ok = await requestListenerRebind();
+    setTimeout(() => {
+      refreshDiagnostics();
+    }, 800);
+    Alert.alert(
+      t('autoSync.diagTitle'),
+      ok ? t('autoSync.diagRebindSent') : t('autoSync.diagRebindUnavailable')
+    );
+  };
+
+  const handleToggleCaptureAll = async (val: boolean) => {
+    setCaptureAllDebug(val);
+    await setDebugCaptureAll(val);
+  };
+
+  const handleShareLogs = async () => {
+    try {
+      const lines = debugLogs.slice(0, 25).map((entry) => {
+        const time = new Date(entry.timestamp).toLocaleString();
+        return `[${time}] (${entry.outcome}) ${entry.packageName}\n  T: ${entry.title}\n  B: ${entry.text}`;
+      });
+      const summary = [
+        `DompetKu Auto-Sync Diagnostics`,
+        `Permission: ${permissionGranted} | Connected: ${listenerConnected} | Enabled: ${config.enabled} | CaptureAll: ${captureAllDebug}`,
+        `Entries: ${debugLogs.length}`,
+        '---',
+        lines.length > 0 ? lines.join('\n\n') : '(empty)',
+      ].join('\n');
+      await Share.share({ message: summary });
+    } catch (e: any) {
+      Alert.alert(t('common.error'), e?.message || t('common.error'));
+    }
+  };
+
+  const handleClearLogs = async () => {
+    await clearAutoSyncDebugLogs();
+    setDebugLogs([]);
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -177,7 +270,9 @@ export default function AutoSyncSettingsScreen() {
       const count = await pendingTransactionRepo.getPendingCount();
       setPendingCount(count);
 
-      if (result.inserted) {
+      if (result.autoApproved) {
+        Alert.alert(t('common.success'), t('autoSync.testAutoApproved'));
+      } else if (result.inserted) {
         Alert.alert(t('common.success'), t('autoSync.testInserted'), [
           { text: t('common.close'), style: 'cancel' },
           {
@@ -210,7 +305,10 @@ export default function AutoSyncSettingsScreen() {
       const count = await pendingTransactionRepo.getPendingCount();
       setPendingCount(count);
 
-      if (result.inserted) {
+      if (result.autoApproved) {
+        setSimModalVisible(false);
+        Alert.alert(t('common.success'), t('autoSync.testAutoApproved'));
+      } else if (result.inserted) {
         setSimModalVisible(false);
         Alert.alert(t('common.success'), t('autoSync.testInserted'), [
           { text: t('common.close'), style: 'cancel' },
@@ -352,6 +450,39 @@ export default function AutoSyncSettingsScreen() {
           </View>
         </View>
 
+        {/* Auto-Approve High-Confidence Toggle */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.borderLight,
+              borderWidth: 1,
+              opacity: config.enabled ? 1 : 0.55,
+            },
+          ]}
+        >
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={[Typography.body, { color: colors.text, fontWeight: '600' }]}>
+                {t('autoSync.autoApproveTitle')}
+              </Text>
+              <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+                {t('autoSync.autoApproveDesc')}
+              </Text>
+            </View>
+            <Switch
+              value={config.autoApproveHighConfidence}
+              disabled={!config.enabled}
+              onValueChange={(val) =>
+                persistConfig((prev) => ({ ...prev, autoApproveHighConfidence: val }))
+              }
+              trackColor={{ false: colors.border, true: '#10B98188' }}
+              thumbColor={config.autoApproveHighConfidence ? '#10B981' : '#f4f3f4'}
+            />
+          </View>
+        </View>
+
         {/* Supported Apps & Account Mapping */}
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
           {t('autoSync.supportedApps')}
@@ -472,6 +603,160 @@ export default function AutoSyncSettingsScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Diagnostics & Debug Log (collapsible) */}
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderLight, borderWidth: 1 }]}>
+          <TouchableOpacity
+            style={styles.rowBetween}
+            onPress={() => {
+              const next = !diagExpanded;
+              setDiagExpanded(next);
+              if (next) refreshDiagnostics();
+            }}
+            activeOpacity={0.75}
+          >
+            <View style={styles.rowLeft}>
+              <MaterialCommunityIcons
+                name="bug-outline"
+                size={20}
+                color={colors.textSecondary}
+                style={{ marginRight: 10 }}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={[Typography.body, { color: colors.text, fontWeight: '600' }]}>
+                  {t('autoSync.diagTitle')}
+                </Text>
+                <Text style={[Typography.caption, { color: colors.textSecondary, marginTop: 1 }]}>
+                  {t('autoSync.diagSubtitle', { count: debugLogs.length })}
+                </Text>
+              </View>
+            </View>
+            <MaterialCommunityIcons
+              name={diagExpanded ? 'chevron-up' : 'chevron-down'}
+              size={22}
+              color={colors.textLight}
+            />
+          </TouchableOpacity>
+
+          {diagExpanded && (
+            <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.borderLight }}>
+              {/* Live Listener Status */}
+              {nativeAvailable && (
+                <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                    <View
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 4,
+                        backgroundColor: listenerConnected ? '#10B981' : '#F59E0B',
+                      }}
+                    />
+                    <Text style={[Typography.bodySmall, { color: colors.text, fontWeight: '600' }]}>
+                      {listenerConnected ? t('autoSync.diagConnected') : t('autoSync.diagDisconnected')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.diagChipBtn, { borderColor: colors.primary }]}
+                    onPress={handleRebindListener}
+                  >
+                    <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '600' }}>
+                      {t('autoSync.diagRebind')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* Capture All Packages Debug Toggle */}
+              {nativeAvailable && (
+                <View style={[styles.rowBetween, { marginBottom: 12 }]}>
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={[Typography.bodySmall, { color: colors.text, fontWeight: '600' }]}>
+                      {t('autoSync.diagCaptureAllTitle')}
+                    </Text>
+                    <Text style={[Typography.caption, { color: colors.textSecondary }]}>
+                      {t('autoSync.diagCaptureAllDesc')}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={captureAllDebug}
+                    onValueChange={handleToggleCaptureAll}
+                    trackColor={{ false: colors.border, true: '#F59E0B88' }}
+                    thumbColor={captureAllDebug ? '#F59E0B' : '#f4f3f4'}
+                  />
+                </View>
+              )}
+
+              {/* Action buttons */}
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                <TouchableOpacity
+                  style={[styles.diagChipBtn, { borderColor: colors.border, flex: 1, alignItems: 'center' }]}
+                  onPress={refreshDiagnostics}
+                >
+                  <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                    {t('autoSync.diagRefresh')}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.diagChipBtn, { borderColor: colors.primary, flex: 1, alignItems: 'center' }]}
+                  onPress={handleShareLogs}
+                >
+                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '600' }}>
+                    {t('autoSync.diagShare')}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.diagChipBtn, { borderColor: colors.border, flex: 1, alignItems: 'center' }]}
+                  onPress={handleClearLogs}
+                >
+                  <Text style={{ color: colors.expense, fontSize: 12, fontWeight: '600' }}>
+                    {t('autoSync.diagClear')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Recent Log Entries */}
+              {debugLogs.length === 0 ? (
+                <Text style={[Typography.caption, { color: colors.textLight, textAlign: 'center', paddingVertical: 10 }]}>
+                  {t('autoSync.diagEmpty')}
+                </Text>
+              ) : (
+                <View style={{ gap: 8 }}>
+                  {debugLogs.slice(0, 25).map((entry) => {
+                    const isGood = entry.outcome === 'parsed_ok' || entry.outcome === 'auto_approved' || entry.outcome === 'captured';
+                    const badgeColor = isGood ? '#10B981' : '#F59E0B';
+                    return (
+                      <View
+                        key={entry.id}
+                        style={[
+                          styles.diagLogItem,
+                          { backgroundColor: colors.background, borderColor: colors.borderLight },
+                        ]}
+                      >
+                        <View style={styles.rowBetween}>
+                          <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '700', flex: 1 }]} numberOfLines={1}>
+                            {entry.packageName}
+                          </Text>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: badgeColor, marginLeft: 8 }}>
+                            {entry.outcome}
+                          </Text>
+                        </View>
+                        {(entry.title || entry.text) ? (
+                          <Text style={[Typography.caption, { color: colors.text, marginTop: 2 }]} numberOfLines={2}>
+                            {entry.title}{entry.title && entry.text ? ' — ' : ''}{entry.text}
+                          </Text>
+                        ) : null}
+                        <Text style={{ fontSize: 10, color: colors.textLight, marginTop: 2 }}>
+                          {new Date(entry.timestamp).toLocaleString()} · {entry.source}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+
         {/* Privacy note */}
         <View style={styles.privacyRow}>
           <MaterialCommunityIcons name="lock-outline" size={16} color={colors.textLight} style={{ marginRight: 6 }} />
@@ -558,7 +843,7 @@ export default function AutoSyncSettingsScreen() {
               {t('autoSync.customTest')}
             </Text>
 
-            <View style={{ flexDirection: 'row', marginBottom: 12, gap: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12, gap: 8 }}>
               {PROVIDER_LIST.map((p) => {
                 const active = simProvider === p.id;
                 return (
@@ -741,6 +1026,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  diagChipBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  diagLogItem: {
+    padding: 9,
+    borderRadius: 10,
+    borderWidth: 1,
   },
   privacyRow: {
     flexDirection: 'row',

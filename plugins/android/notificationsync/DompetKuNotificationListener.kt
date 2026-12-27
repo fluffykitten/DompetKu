@@ -6,27 +6,105 @@ import android.service.notification.StatusBarNotification
 
 class DompetKuNotificationListener : NotificationListenerService() {
 
-  override fun onNotificationPosted(sbn: StatusBarNotification?) {
-    if (sbn == null) return
-    if (!NotificationSyncStorage.isEnabled(applicationContext)) return
+  companion object {
+    @Volatile
+    var isConnected: Boolean = false
+  }
 
-    val flags = sbn.notification.flags
-    if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-    if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+  override fun onListenerConnected() {
+    super.onListenerConnected()
+    isConnected = true
+  }
 
-    val pkg = sbn.packageName ?: return
-    val allowed = NotificationSyncStorage.getAllowedPackages(applicationContext)
-    if (!allowed.contains(pkg)) return
+  override fun onListenerDisconnected() {
+    isConnected = false
+    super.onListenerDisconnected()
+  }
 
-    val extras = sbn.notification.extras ?: return
+  private fun extractText(notification: Notification): Pair<String, String> {
+    val extras = notification.extras ?: return Pair("", "")
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
     val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-    val text = if (bigText.isNotEmpty()) {
-      bigText
-    } else {
-      extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+    val baseText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+
+    if (bigText.isNotEmpty()) {
+      return Pair(title, bigText)
     }
 
+    // Fallback for InboxStyle bundled alerts when EXTRA_TEXT lacks currency/digits
+    val looksEmptyOrSummary = baseText.isBlank() || (!baseText.contains("Rp", ignoreCase = true) && !baseText.any { it.isDigit() })
+    if (looksEmptyOrSummary) {
+      val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+      if (lines != null && lines.isNotEmpty()) {
+        val joined = lines
+          .mapNotNull { it?.toString()?.trim() }
+          .filter { it.isNotEmpty() }
+          .joinToString(" | ")
+        if (joined.isNotEmpty()) {
+          return Pair(title, joined)
+        }
+      }
+    }
+
+    return Pair(title, baseText)
+  }
+
+  override fun onNotificationPosted(sbn: StatusBarNotification?) {
+    if (sbn == null) return
+
+    val pkg = sbn.packageName ?: return
+    // Ignore OS chrome and our own app in debug capture to avoid noise
+    val isSystemNoise = pkg == "android" || pkg == "com.android.systemui" || pkg == applicationContext.packageName
+    val allowed = NotificationSyncStorage.getAllowedPackages(applicationContext)
+    val isAllowed = allowed.contains(pkg)
+    val captureAll = NotificationSyncStorage.isDebugCaptureAll(applicationContext)
+
+    val (title, text) = extractText(sbn.notification)
+    val flags = sbn.notification.flags
+    val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+    val isOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0
+
+    if (!isAllowed) {
+      if (captureAll && !isSystemNoise && !isOngoing && !isGroupSummary && (title.isNotBlank() || text.isNotBlank())) {
+        NotificationSyncStorage.appendDebugLog(
+          applicationContext,
+          pkg,
+          title,
+          text,
+          sbn.postTime,
+          "skipped_package"
+        )
+      }
+      return
+    }
+
+    if (!NotificationSyncStorage.isEnabled(applicationContext)) {
+      if (!isOngoing) {
+        NotificationSyncStorage.appendDebugLog(
+          applicationContext,
+          pkg,
+          title,
+          text,
+          sbn.postTime,
+          "skipped_disabled"
+        )
+      }
+      return
+    }
+
+    if (isGroupSummary) {
+      NotificationSyncStorage.appendDebugLog(
+        applicationContext,
+        pkg,
+        title,
+        text,
+        sbn.postTime,
+        "skipped_group_summary"
+      )
+      return
+    }
+
+    if (isOngoing) return
     if (title.isBlank() && text.isBlank()) return
 
     val id = "${pkg}_${sbn.postTime}_${title.hashCode()}_${text.hashCode()}"
@@ -37,6 +115,15 @@ class DompetKuNotificationListener : NotificationListenerService() {
       title,
       text,
       sbn.postTime
+    )
+
+    NotificationSyncStorage.appendDebugLog(
+      applicationContext,
+      pkg,
+      title,
+      text,
+      sbn.postTime,
+      if (inserted) "captured" else "native_duplicate"
     )
 
     if (inserted) {

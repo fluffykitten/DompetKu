@@ -1,0 +1,21 @@
+{
+  "name": "dompetku-showcase-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "9:16 vertical animated demo video for DompetKu built with Remotion",
+  "scripts": {
+    "sync-assets": "node scripts/sync-assets.js",
+    "studio": "node scripts/sync-assets.js && remotion studio src/index.ts",
+    "render": "node scripts/sync-assets.js && remotion render src/index.ts DompetKuDemo out/dompetku-demo.mp4 --codec=h264 --crf=18"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.242",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.242"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "typescript": "5.6.3"
+  }
+}

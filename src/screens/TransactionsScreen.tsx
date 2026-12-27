@@ -397,6 +397,8 @@ export default function TransactionsScreen() {
       });
     }
     return result;
+    // formatDate reads i18n.language internally, so keep it as a dependency
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transactions, pendingDeleteTx?.id, i18n.language]);
 
   const handleTransactionPress = useCallback((transaction: Transaction) => {

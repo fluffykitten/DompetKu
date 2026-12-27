@@ -2,6 +2,7 @@ import { executeSql, fetchAll, fetchOne, withTransaction } from '../db';
 import { Transaction, TransactionType } from '../../types';
 import { accountRepo } from './accountRepo';
 import { bumpDbRevision } from '../dbRevision';
+import { toLocalISOString } from '../../utils/dateUtils';
 
 // Lazy require to avoid circular dependency with WidgetTaskHandler
 const notifyMainWidget = () => {
@@ -182,6 +183,7 @@ export const transactionRepo = {
     fromAccountId: number,
     toAccountId: number,
     amount: number,
+    date?: string
   ): Promise<boolean> => {
     return await withTransaction(async () => {
       // Helper to get or create transfer categories
@@ -199,7 +201,7 @@ export const transactionRepo = {
       const expenseCatId = await getTransferCategory('expense', 'Transfer Keluar');
       const incomeCatId = await getTransferCategory('income', 'Transfer Masuk');
 
-      const now = new Date().toISOString();
+      const txDate = date || toLocalISOString(new Date());
 
       // Deduct from source account
       await transactionRepo.create({
@@ -207,7 +209,7 @@ export const transactionRepo = {
         amount: amount,
         category_id: expenseCatId,
         account_id: fromAccountId,
-        date: now,
+        date: txDate,
         note: 'Transfer Keluar'
       });
 
@@ -217,7 +219,7 @@ export const transactionRepo = {
         amount: amount,
         category_id: incomeCatId,
         account_id: toAccountId,
-        date: now,
+        date: txDate,
         note: 'Transfer Masuk'
       });
 

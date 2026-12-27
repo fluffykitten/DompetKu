@@ -1,7 +1,10 @@
 package com.fluffykitteninc.dompetkufluffykitten.notificationsync
 
+import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -63,6 +66,26 @@ class NotificationSyncModule(
   }
 
   @ReactMethod
+  fun isListenerConnected(promise: Promise) {
+    promise.resolve(DompetKuNotificationListener.isConnected)
+  }
+
+  @ReactMethod
+  fun requestRebind(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        val component = ComponentName(reactContext, DompetKuNotificationListener::class.java)
+        NotificationListenerService.requestRebind(component)
+        promise.resolve(true)
+      } else {
+        promise.resolve(false)
+      }
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
   fun openNotificationAccessSettings(promise: Promise) {
     try {
       val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
@@ -109,12 +132,76 @@ class NotificationSyncModule(
   }
 
   @ReactMethod
+  fun peekPendingNotifications(promise: Promise) {
+    try {
+      promise.resolve(NotificationSyncStorage.peekNotifications(reactContext))
+    } catch (e: Exception) {
+      promise.reject("PEEK_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun acknowledgePendingNotifications(ids: ReadableArray, promise: Promise) {
+    try {
+      val idSet = mutableSetOf<String>()
+      for (i in 0 until ids.size()) {
+        val id = ids.getString(i)
+        if (!id.isNullOrBlank()) {
+          idSet.add(id)
+        }
+      }
+      val removed = NotificationSyncStorage.acknowledgeNotifications(reactContext, idSet)
+      promise.resolve(removed)
+    } catch (e: Exception) {
+      promise.reject("ACK_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
   fun drainPendingNotifications(promise: Promise) {
     try {
       val json = NotificationSyncStorage.drainNotifications(reactContext)
       promise.resolve(json)
     } catch (e: Exception) {
       promise.reject("DRAIN_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun setDebugCaptureAll(enabled: Boolean, promise: Promise) {
+    try {
+      NotificationSyncStorage.setDebugCaptureAll(reactContext, enabled)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.reject("DEBUG_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun getDebugCaptureAll(promise: Promise) {
+    try {
+      promise.resolve(NotificationSyncStorage.isDebugCaptureAll(reactContext))
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun getDebugLogs(promise: Promise) {
+    try {
+      promise.resolve(NotificationSyncStorage.getDebugLogs(reactContext))
+    } catch (e: Exception) {
+      promise.resolve("[]")
+    }
+  }
+
+  @ReactMethod
+  fun clearDebugLogs(promise: Promise) {
+    try {
+      NotificationSyncStorage.clearDebugLogs(reactContext)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
     }
   }
 

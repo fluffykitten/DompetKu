@@ -30,80 +30,6 @@ export const SecurityWrapper: React.FC<{ children: React.ReactNode }> = ({ child
     isLockedRef.current = isLocked;
   }, [isLocked]);
 
-  useEffect(() => {
-    checkInitialSecurity();
-
-    const subscription = AppState.addEventListener('change', nextAppState => {
-      if (
-        appState.current.match(/inactive|background/) &&
-        nextAppState === 'active'
-      ) {
-        checkSecurityOnResume();
-      } else if (
-        appState.current === 'active' &&
-        nextAppState.match(/inactive|background/)
-      ) {
-        backgroundTimestamp.current = Date.now();
-      }
-      appState.current = nextAppState;
-    });
-
-    return () => {
-      subscription.remove();
-    };
-  }, []);
-
-  const checkInitialSecurity = async () => {
-    try {
-      const lockedStr = await AsyncStorage.getItem(SECURITY_STORAGE_KEY);
-      const securityOn = lockedStr === 'true';
-
-      if (securityOn) {
-        setIsLocked(true);
-        isLockedRef.current = true;
-        authenticate();
-      } else {
-        // Keamanan tidak aktif, langsung buka
-        setIsLocked(false);
-        isLockedRef.current = false;
-      }
-    } catch (e) {
-      console.error(e);
-      // Kalau error baca storage, tetap locked untuk keamanan
-      setIsLocked(true);
-      isLockedRef.current = true;
-    } finally {
-      setIsChecking(false);
-    }
-  };
-
-  const checkSecurityOnResume = async () => {
-    if (isPrompting.current) return;
-
-    // Check grace period (1 minute)
-    const GRACE_PERIOD_MS = 60 * 1000;
-    if (backgroundTimestamp.current && !isLockedRef.current) {
-      const timeElapsed = Date.now() - backgroundTimestamp.current;
-      if (timeElapsed < GRACE_PERIOD_MS) {
-        backgroundTimestamp.current = null;
-        return;
-      }
-    }
-    backgroundTimestamp.current = null;
-
-    try {
-      const lockedStr = await AsyncStorage.getItem(SECURITY_STORAGE_KEY);
-      // Bug Fix #4: Gunakan isLockedRef.current, bukan isLocked (stale closure)
-      if (lockedStr === 'true' && !isLockedRef.current) {
-        setIsLocked(true);
-        isLockedRef.current = true;
-        authenticate();
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
   const authenticate = useCallback(async () => {
     if (isPrompting.current) return;
     try {
@@ -112,7 +38,7 @@ export const SecurityWrapper: React.FC<{ children: React.ReactNode }> = ({ child
 
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-      
+
       // Bug Fix #3: Jangan silent unlock jika tidak ada biometrik — tetap locked
       if (!hasHardware || !isEnrolled) {
         setNoBiometric(true);
@@ -141,6 +67,80 @@ export const SecurityWrapper: React.FC<{ children: React.ReactNode }> = ({ child
       }, 500);
     }
   }, [t]);
+
+  const checkInitialSecurity = useCallback(async () => {
+    try {
+      const lockedStr = await AsyncStorage.getItem(SECURITY_STORAGE_KEY);
+      const securityOn = lockedStr === 'true';
+
+      if (securityOn) {
+        setIsLocked(true);
+        isLockedRef.current = true;
+        authenticate();
+      } else {
+        // Keamanan tidak aktif, langsung buka
+        setIsLocked(false);
+        isLockedRef.current = false;
+      }
+    } catch (e) {
+      console.error(e);
+      // Kalau error baca storage, tetap locked untuk keamanan
+      setIsLocked(true);
+      isLockedRef.current = true;
+    } finally {
+      setIsChecking(false);
+    }
+  }, [authenticate]);
+
+  const checkSecurityOnResume = useCallback(async () => {
+    if (isPrompting.current) return;
+
+    // Check grace period (1 minute)
+    const GRACE_PERIOD_MS = 60 * 1000;
+    if (backgroundTimestamp.current && !isLockedRef.current) {
+      const timeElapsed = Date.now() - backgroundTimestamp.current;
+      if (timeElapsed < GRACE_PERIOD_MS) {
+        backgroundTimestamp.current = null;
+        return;
+      }
+    }
+    backgroundTimestamp.current = null;
+
+    try {
+      const lockedStr = await AsyncStorage.getItem(SECURITY_STORAGE_KEY);
+      // Bug Fix #4: Gunakan isLockedRef.current, bukan isLocked (stale closure)
+      if (lockedStr === 'true' && !isLockedRef.current) {
+        setIsLocked(true);
+        isLockedRef.current = true;
+        authenticate();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, [authenticate]);
+
+  useEffect(() => {
+    checkInitialSecurity();
+
+    const subscription = AppState.addEventListener('change', nextAppState => {
+      if (
+        appState.current.match(/inactive|background/) &&
+        nextAppState === 'active'
+      ) {
+        checkSecurityOnResume();
+      } else if (
+        appState.current === 'active' &&
+        nextAppState.match(/inactive|background/)
+      ) {
+        backgroundTimestamp.current = Date.now();
+      }
+      appState.current = nextAppState;
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [checkInitialSecurity, checkSecurityOnResume]);
 
   // Saat masih checking, tampilkan layar kosong (match background color)
   if (isChecking) {

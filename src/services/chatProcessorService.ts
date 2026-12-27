@@ -79,11 +79,15 @@ export async function processQuickChatMessage(
   const fmt = (val: number) => formatCurrencyWithSetting(val, currency);
   const intent = parseChatIntent(trimmed, accounts, categories);
 
-  // Floating Quick Chat is strictly for logging transactions (no balance/budget queries)
+  // Floating Quick Chat is strictly for logging transactions (no queries or follow-up edits)
   if (
     intent.kind === 'query_balance' ||
     intent.kind === 'query_monthly' ||
-    intent.kind === 'query_budget'
+    intent.kind === 'query_budget' ||
+    intent.kind === 'query_category_spending' ||
+    intent.kind === 'query_compare_months' ||
+    intent.kind === 'followup_undo' ||
+    intent.kind === 'followup_edit'
   ) {
     return { ok: false, reply: i18n.t('chat.quickChatTxOnly') };
   }
@@ -99,7 +103,12 @@ export async function processQuickChatMessage(
   if (intent.kind === 'transfer') {
     const beforeMax =
       (await fetchAll<{ id: number }>('SELECT MAX(id) as id FROM transactions'))[0]?.id || 0;
-    await transactionRepo.transfer(intent.fromAccount.id, intent.toAccount.id, intent.amount);
+    await transactionRepo.transfer(
+      intent.fromAccount.id,
+      intent.toAccount.id,
+      intent.amount,
+      toLocalISOString(intent.date)
+    );
     const createdRows = await fetchAll<{ id: number }>(
       'SELECT id FROM transactions WHERE id > ? ORDER BY id ASC',
       [beforeMax]
@@ -133,7 +142,13 @@ export async function processQuickChatMessage(
 
     await withTransaction(async () => {
       for (const item of intent.items) {
-        const targetAcc = item.account || defaultAccount;
+        const preferredAccId = !item.account
+          ? await merchantRuleRepo.getPreferredAccountForMerchant(item.note, item.type)
+          : null;
+        const targetAcc =
+          item.account ||
+          (preferredAccId ? accounts.find((a) => a.id === preferredAccId) : undefined) ||
+          defaultAccount;
         const learnedCatId = await merchantRuleRepo.getCategoryForMerchant(item.note, item.type);
         const catId =
           item.matchedCategoryId ??

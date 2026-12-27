@@ -53,10 +53,15 @@ export default function OnboardingScreen() {
 
   useEffect(() => {
     // initialize balances to "0"
-    if (accounts.length > 0 && Object.keys(balances).length === 0) {
-      const init: any = {};
-      accounts.forEach(a => init[a.id] = '');
-      setBalances(init);
+    if (accounts.length > 0) {
+      setBalances((prev) => {
+        if (Object.keys(prev).length > 0) return prev;
+        const init: { [id: number]: string } = {};
+        accounts.forEach((a) => {
+          init[a.id] = '';
+        });
+        return init;
+      });
     }
   }, [accounts]);
 

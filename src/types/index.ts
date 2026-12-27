@@ -5,7 +5,17 @@
 export type TransactionType = 'income' | 'expense';
 export type AccountType = 'cash' | 'bank' | 'ewallet';
 export type ThemeMode = 'light' | 'dark';
-export type SyncProvider = 'gopay' | 'shopeepay' | 'livin' | 'jago';
+export type SyncProvider =
+  | 'gopay'
+  | 'shopeepay'
+  | 'livin'
+  | 'jago'
+  | 'bca'
+  | 'dana'
+  | 'ovo'
+  | 'seabank'
+  | 'brimo'
+  | 'wondr';
 export type PendingTransactionStatus = 'pending' | 'approved' | 'dismissed';
 export type ChatSender = 'user' | 'bot';
 
@@ -47,6 +57,7 @@ export interface PendingTransaction {
   category_name?: string | null;
   category_icon?: string | null;
   category_color?: string | null;
+  is_possible_duplicate?: boolean;
 }
 
 export interface Account {

@@ -39,3 +39,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Showcase video build artifacts & deps
+showcase/video/node_modules/
+showcase/video/out/
+showcase/video/.remotion/
+showcase/video/public/assets/
